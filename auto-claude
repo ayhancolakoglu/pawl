@@ -97,7 +97,10 @@ cmd_start() {
   sd="$AC_STATE_ROOT/$s"
   if tmux has-session -t "$s" 2>/dev/null; then die "session $s is already running. Use 'auto-claude attach $s' or 'auto-claude stop $s'."; fi
   mkdir -p "$sd"
-  rm -f "$sd"/hook-blocks "$sd"/review-blocks "$sd"/last-ok-fp "$sd"/last-review-fp "$sd"/last-notified-fp "$sd"/watchdog.pid
+  rm -f "$sd"/hook-blocks "$sd"/review-blocks "$sd"/last-ok-fp "$sd"/last-review-fp "$sd"/last-review-result \
+        "$sd"/last-push-fp "$sd"/last-notified-fp "$sd"/watchdog.pid
+  # Session base: checks and reviews cover everything since this commit ("root" = no commits yet)
+  git -C "$repo" rev-parse --verify -q HEAD > "$sd/base-sha" 2>/dev/null || echo root > "$sd/base-sha"
 
   local goal_text="$goal"
   if [ -z "$goal_text" ]; then
@@ -204,7 +207,7 @@ write_plan_template() { # <file> <idea> <project name>
 
 ## Instructions for autonomous execution
 
-Work through milestones in order, check off completed items in `docs/PLAN.md`, keep all verification checks green, and log assumptions instead of stalling.
+Work through milestones in order, check off completed items in \`docs/PLAN.md\`, keep all verification checks green, and log assumptions instead of stalling.
 
 ## Overview & Goals
 
@@ -231,12 +234,12 @@ $idea
 
 ## Verification Commands
 
-```bash
+\`\`\`bash
 # TODO: adjust to the chosen stack, for example:
 # uv run ruff check . && uv run mypy . && uv run pytest
 # npm test
 # cargo test
-```
+\`\`\`
 
 ## Out of Scope
 
@@ -328,10 +331,10 @@ Please follow these steps:
 1. First ask me 3-5 concrete, concise questions, for example about the target users and workflow, the preferred tech stack, must-haves versus things that are deliberately out of scope, UI versus CLI, and the desired checks/tests. Ask them together in one message.
 2. Wait for my answers. Ask a short follow-up only if something important is still unclear.
 3. Then write a clean, directly actionable docs/PLAN.md with these sections:
-   - At the top, the autonomous execution instructions: \"Work through milestones in order, check off completed items in `docs/PLAN.md`, keep all verification checks green, and log assumptions instead of stalling.\"
+   - At the top, the autonomous execution instructions: \"Work through milestones in order, check off completed items in \`docs/PLAN.md\`, keep all verification checks green, and log assumptions instead of stalling.\"
    - Overview & Goals
    - Tech Stack & Project Structure
-   - Checkable milestones (`- [ ] M1: ...`, M2, M3, M4) with concrete acceptance criteria
+   - Checkable milestones (\`- [ ] M1: ...\`, M2, M3, M4) with concrete acceptance criteria
    - Verification Commands (linter, typecheck, tests)
    - Out of Scope
    Only create or modify docs/PLAN.md.

@@ -129,6 +129,8 @@ check "creates .gitignore" [ -f "$I/.gitignore" ]
 check ".gitignore ignores .env" grep -qx '\.env' "$I/.gitignore"
 check "creates docs/PLAN.md" [ -f "$I/docs/PLAN.md" ]
 check "plan contains the idea" grep -q 'CSV checker' "$I/docs/PLAN.md"
+check "plan keeps the backticked docs/PLAN.md text" grep -q 'items in `docs/PLAN.md`' "$I/docs/PLAN.md"
+check "plan keeps the code fence" grep -q '^```bash$' "$I/docs/PLAN.md"
 check "plan has milestones M1-M4" bash -c 'for m in M1 M2 M3 M4; do grep -q -- "- \[ \] $m:" "$1" || exit 1; done' _ "$I/docs/PLAN.md"
 check "initial commit exists" bash -c 'git -C "$1" log --format=%s | grep -qx "Add initial project plan"' _ "$I"
 check "commit contains only .gitignore and docs/PLAN.md" [ "$(git -C "$I" show --name-only --format= HEAD | sort | tr '\n' ' ')" = ".gitignore docs/PLAN.md " ]
@@ -152,6 +154,66 @@ bash "$ROOT/auto-claude" init "$TMP/initnoidea" </dev/null >/dev/null 2>&1; RC=$
 check "interactive mode without idea and without terminal fails cleanly (no Claude)" [ "$RC" -ne 0 ]
 bash "$ROOT/auto-claude" init >/dev/null 2>&1; RC=$?
 check "init without directory fails" [ "$RC" -ne 0 ]
+
+echo "[9] session base, reviewer failures, review before push"
+export NOTIFY_DRYRUN=1
+B="$TMP/baserepo"; mkdir -p "$B"; cd "$B" || exit 1
+git init -q -b feature . && git config user.email t@example.com && git config user.name t
+echo base > a.txt; git add a.txt; git commit -qm base
+SD="$AC_HOME/state/b1"; mkdir -p "$SD"; git rev-parse HEAD > "$SD/base-sha"
+echo one > one.txt; git add one.txt; git commit -qm one
+echo two > two.txt; git add two.txt; git commit -qm two
+printf '#!/bin/bash\nprintf "%%s\\n" "$@" > "$(dirname "$0")/agy-prompt.txt"; echo "VERDICT: OK"\n' > "$TMP/bin/agy"
+chmod +x "$TMP/bin/agy"
+PATH="$TMP/bin:$PATH" AC_REVIEWER=agy bash "$ROOT/review.sh" "$B" b1 >/dev/null 2>&1
+check "review covers every commit since the session base" bash -c 'grep -q "^+one" "$1" && grep -q "^+two" "$1"' _ "$TMP/bin/agy-prompt.txt"
+echo "X=1" > .env; git add -f .env; git commit -qm "add env"; git rm -q .env; git commit -qm "remove env"
+bash "$ROOT/verify.sh" "$B" b1 >/dev/null 2>&1
+check "verify fails on .env committed and removed during the session" [ $? -eq 1 ]
+bash "$ROOT/verify.sh" "$B" b-nobase >/dev/null 2>&1
+check "without a session base the old behavior stays (passes)" [ $? -eq 0 ]
+E="$TMP/emptyrepo"; mkdir -p "$E"; git -C "$E" init -q; git -C "$E" config user.email t@example.com; git -C "$E" config user.name t
+mkdir -p "$AC_HOME/state/e1"; echo root > "$AC_HOME/state/e1/base-sha"
+echo k > "$E/server.key"; git -C "$E" add server.key; git -C "$E" commit -qm k; git -C "$E" rm -q server.key; git -C "$E" commit -qm rm
+bash "$ROOT/verify.sh" "$E" e1 >/dev/null 2>&1
+check "base 'root' (no commits at start) also covers all commits" [ $? -eq 1 ]
+
+git -C "$B" reset -q --hard HEAD~2
+printf '#!/bin/bash\necho "Looks fine, no verdict here."\n' > "$TMP/bin/agy"
+PATH="$TMP/bin:$PATH" AC_REVIEWER=agy bash "$ROOT/review.sh" "$B" b2 >/dev/null 2>&1
+check "answer without VERDICT -> exit 3 (not OK)" [ $? -eq 3 ]
+printf '#!/bin/bash\nexit 7\n' > "$TMP/bin/agy"
+PATH="$TMP/bin:$PATH" AC_REVIEWER=agy bash "$ROOT/review.sh" "$B" b2 >/dev/null 2>&1
+check "reviewer error -> exit 3" [ $? -eq 3 ]
+check "review.md says the diff was not reviewed" grep -q 'NOT reviewed' "$AC_HOME/state/b2/review.md"
+PATH="$TMP/bin:$PATH" AC_REVIEWER=both bash "$ROOT/review.sh" "$B" b2 >/dev/null 2>&1
+check "both: agy error + codex not logged in -> exit 3" [ $? -eq 3 ]
+printf '#!/bin/bash\necho "I first thought VERDICT: ISSUES, but no."; echo "VERDICT: OK"\n' > "$TMP/bin/agy"
+PATH="$TMP/bin:$PATH" AC_REVIEWER=agy bash "$ROOT/review.sh" "$B" b2 >/dev/null 2>&1
+check "the last VERDICT line wins" [ $? -eq 0 ]
+
+printf '#!/bin/bash\nexit 7\n' > "$TMP/bin/agy"
+IN='{"session_id":"abc","cwd":"'"$B"'","stop_hook_active":false}'
+OUT="$(printf '%s' "$IN" | PATH="$TMP/bin:$PATH" AC_SESSION=b3 AC_REPO="$B" AC_REVIEWER=agy bash "$ROOT/stop-hook.sh")"
+check "stop-hook: reviewer failure does not block" [ -z "$OUT" ]
+check "stop-hook: failed review is not recorded as done (retried next stop)" [ ! -f "$AC_HOME/state/b3/last-review-fp" ]
+
+# AUTO_PUSH: push only after an OK review, and the review sees the commits
+REM="$TMP/remote.git"; git init -q --bare "$REM"; git -C "$B" remote add origin "$REM"
+mkdir -p "$AC_HOME/state/b4"; git -C "$B" rev-parse HEAD > "$AC_HOME/state/b4/base-sha"
+echo work >> "$B/a.txt"; git -C "$B" commit -qam work
+printf '#!/bin/bash\necho "bug"; echo "VERDICT: ISSUES"\n' > "$TMP/bin/agy"
+mkdir -p "$AC_HOME/repos"; printf 'MAX_REVIEW_BLOCKS=0\n' > "$AC_HOME/repos/baserepo.env"
+printf '%s' "$IN" | PATH="$TMP/bin:$PATH" AC_SESSION=b4 AC_REPO="$B" AC_REVIEWER=agy AC_AUTO_PUSH=1 bash "$ROOT/stop-hook.sh" >/dev/null
+check "AUTO_PUSH: nothing pushed while the review reports issues" bash -c '! git --git-dir="$1" rev-parse -q --verify refs/heads/feature >/dev/null' _ "$REM"
+printf '#!/bin/bash\nprintf "%%s\\n" "$@" > "$(dirname "$0")/agy-prompt.txt"; echo "VERDICT: OK"\n' > "$TMP/bin/agy"
+echo fix >> "$B/a.txt"; git -C "$B" commit -qam fix
+printf '%s' "$IN" | PATH="$TMP/bin:$PATH" AC_SESSION=b4 AC_REPO="$B" AC_REVIEWER=agy AC_AUTO_PUSH=1 bash "$ROOT/stop-hook.sh" >/dev/null
+check "AUTO_PUSH: pushed after an OK review" [ "$(git --git-dir="$REM" rev-parse -q --verify refs/heads/feature)" = "$(git -C "$B" rev-parse HEAD)" ]
+check "AUTO_PUSH: the review saw the session commits (ran before the push)" bash -c 'grep -q "^+work" "$1" && grep -q "^+fix" "$1"' _ "$TMP/bin/agy-prompt.txt"
+rm -f "$AC_HOME/repos/baserepo.env"
+unset NOTIFY_DRYRUN
+cd "$TMP" || exit 1
 
 echo
 echo "Result: $PASS ok, $FAILN failed"
