@@ -1,0 +1,7 @@
+# Lokale Einstellungen und Laufzeitdaten - nie committen
+config.env
+state/
+*.log
+.DS_Store
+hook-settings.json
+repos/

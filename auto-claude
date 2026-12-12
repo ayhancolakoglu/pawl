@@ -1,0 +1,198 @@
+#!/bin/bash
+# auto-claude - startet Claude Code in einer tmux-Session mit Prüf-Hook, Watchdog und optionalem Zweit-Reviewer.
+# Hilfe: auto-claude help
+set -euo pipefail
+
+# Symlinks auflösen, damit lib.sh gefunden wird (egal ob via ~/.local/bin oder ~/.auto-claude aufgerufen)
+SRC="$0"
+while [ -L "$SRC" ]; do
+  t="$(readlink "$SRC")"
+  case "$t" in /*) SRC="$t" ;; *) SRC="$(dirname "$SRC")/$t" ;; esac
+done
+HERE="$(cd "$(dirname "$SRC")" && pwd)"
+# shellcheck disable=SC1091
+. "$HERE/lib.sh"
+ac_load_config
+
+die() { echo "Fehler: $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "'$1' fehlt. $2"; }
+
+usage() {
+  cat <<'EOF'
+auto-claude - Claude Code autonom, geprüft und überwacht laufen lassen
+
+Befehle:
+  start <repo> [--goal "Text"] [--plan docs/PLAN.md] [--push] [--reviewer agy|codex|both|none] [--name NAME]
+        Startet eine tmux-Session (ac-<ordner>) mit Claude Code, Stop-Hook (verify.sh) und Watchdog.
+        Mindestens --goal oder --plan ist nötig.
+  attach [name]     Mit der laufenden Session verbinden (lösen: Strg+B, dann D)
+  status            Laufende Sessions, letzte Prüfung, Watchdog, Einstellungen
+  stop [name]       Session und zugehörigen Watchdog beenden
+  test-notify       Testmeldung (macOS-Mitteilung + ntfy, falls Thema gesetzt)
+  ntfy-topic        Zeigt Abo-Adresse für die ntfy-App (nur im eigenen Terminal ausführen!)
+  doctor            Prüft Voraussetzungen (tmux, claude, gh, agy, codex ...)
+  help              Diese Hilfe
+
+Einstellungen: ~/.auto-claude/config.env  |  Doku: ~/.auto-claude/README.md
+EOF
+}
+
+session_of() { # Name -> tmux-Session
+  local n="$1"
+  case "$n" in ac-*) echo "$n" ;; *) echo "ac-$(ac_sanitize_name "$n")" ;; esac
+}
+list_sessions() { tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^ac-' || true; }
+pick_session() { # optionaler Name; sonst einzige laufende
+  if [ -n "${1:-}" ]; then session_of "$1"; return; fi
+  local s n
+  s="$(list_sessions)"
+  n="$(printf '%s' "$s" | grep -c . || true)"
+  if [ "$n" -eq 1 ]; then echo "$s"; return; fi
+  if [ "$n" -eq 0 ]; then die "keine auto-claude-Session läuft."; fi
+  die "mehrere Sessions laufen, bitte Namen angeben: $(printf '%s' "$s" | tr '\n' ' ')"
+}
+watchdog_pid_alive() { # <state-dir>
+  local p
+  p="$(cat "$1/watchdog.pid" 2>/dev/null || true)"
+  [ -n "$p" ] && kill -0 "$p" 2>/dev/null && ps -p "$p" -o command= 2>/dev/null | grep -q 'watchdog.sh'
+}
+
+cmd_start() {
+  [ $# -ge 1 ] || { usage; exit 1; }
+  local repo_arg="$1" goal="" plan="" push="" reviewer="" name=""
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --goal|--plan|--reviewer|--name)
+        [ $# -ge 2 ] || die "$1 braucht einen Wert"
+        case "$1" in --goal) goal="$2" ;; --plan) plan="$2" ;; --reviewer) reviewer="$2" ;; --name) name="$2" ;; esac
+        shift 2 ;;
+      --push) push=1; shift ;;
+      *) die "unbekannte Option: $1" ;;
+    esac
+  done
+  need tmux "Installation: brew install tmux"
+  need claude "Claude Code installieren: https://code.claude.com"
+  local repo
+  repo="$(cd "$repo_arg" 2>/dev/null && pwd -P)" || die "Ordner nicht gefunden: $repo_arg"
+  git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$repo ist kein Git-Repo."
+  if [ -n "$reviewer" ]; then
+    case "$reviewer" in agy|codex|both|none) ;; *) die "--reviewer: agy|codex|both|none" ;; esac
+    export AC_REVIEWER="$reviewer"
+  fi
+  if [ -n "$push" ]; then export AC_AUTO_PUSH=1; fi
+  ac_load_repo_env "$repo"
+  if [ -n "$plan" ]; then
+    case "$plan" in /*) [ -f "$plan" ] || die "Plan nicht gefunden: $plan" ;; *) [ -f "$repo/$plan" ] || die "Plan nicht gefunden: $repo/$plan" ;; esac
+  fi
+  [ -n "$goal" ] || [ -n "$plan" ] || die "bitte --goal \"...\" oder --plan <datei> angeben."
+  local s sd
+  s="$(session_of "${name:-$(basename "$repo")}")"
+  sd="$AC_STATE_ROOT/$s"
+  if tmux has-session -t "$s" 2>/dev/null; then die "Session $s läuft schon. 'auto-claude attach $s' oder 'auto-claude stop $s'."; fi
+  mkdir -p "$sd"
+  rm -f "$sd"/hook-blocks "$sd"/review-blocks "$sd"/last-ok-fp "$sd"/last-review-fp "$sd"/last-notified-fp "$sd"/watchdog.pid
+
+  local goal_text="$goal"
+  if [ -z "$goal_text" ]; then
+    goal_text="Setze den Plan in $plan vollständig um. Fertig ist es erst, wenn alle Punkte abgearbeitet sind und die automatische Prüfung (verify.sh) grün ist."
+  elif [ -n "$plan" ]; then
+    goal_text="$goal_text (Plan: $plan)"
+  fi
+  printf '/goal %s\n' "$goal_text" > "$sd/prompt.txt"
+
+  local push_rule="Pushe nicht selbst."
+  if [ "$AUTO_PUSH" = "1" ]; then push_rule="Pushe nicht selbst: nach grüner Prüfung pusht verify.sh (ohne --force) und wartet auf die CI."; fi
+  cat > "$sd/rules.md" <<EOF
+# Regeln für diesen autonomen Lauf (auto-claude)
+- Arbeite autonom. Stelle keine Rückfragen an den Menschen: Entscheide anhand der Projektregeln (CLAUDE.md, README, docs/).
+- Protokolliere jede Annahme/Entscheidung in $sd/assumptions.md (Datum, Frage, Entscheidung, Begründung).
+- Nach jedem größeren Schritt laufen beim Beenden automatisch die Projekt-Prüfungen. Schlagen sie fehl, behebe die Ursache.
+- Committe nie Kundendaten, Zugangsdaten, .env, xlsx/csv oder Ausgabeordner. Nie "git push --force". $push_rule
+- Gib nie Tokens, Passwörter oder Kundendaten in Ausgaben, Logs oder Commit-Nachrichten aus.
+EOF
+
+  # Startskript der Session (Variablen sicher gequotet)
+  {
+    echo '#!/bin/bash'
+    printf 'cd %q || exit 1\n' "$repo"
+    printf 'export AC_HOME=%q AC_SESSION=%q AC_REPO=%q AC_STATE_DIR=%q\n' "$AC_HOME" "$s" "$repo" "$sd"
+    if [ -n "${AC_REVIEWER:-}" ]; then printf 'export AC_REVIEWER=%q\n' "$AC_REVIEWER"; fi
+    if [ -n "${AC_AUTO_PUSH:-}" ]; then printf 'export AC_AUTO_PUSH=%q\n' "$AC_AUTO_PUSH"; fi
+    printf 'PERM=%q\n' "$PERMISSION_MODE"
+    cat <<'EOF'
+caffeinate -i claude --settings "$AC_HOME/hook-settings.json" --permission-mode "$PERM" \
+  --add-dir "$AC_STATE_DIR" \
+  --append-system-prompt "$(cat "$AC_STATE_DIR/rules.md")" \
+  "$(cat "$AC_STATE_DIR/prompt.txt")"
+rc=$?
+echo "claude wurde beendet (exit $rc). Fenster schließt in 30 s."
+sleep 30
+EOF
+  } > "$sd/launch.sh"
+  chmod 700 "$sd/launch.sh"
+
+  tmux new-session -d -s "$s" -x 200 -y 50 -c "$repo" "$(printf 'bash %q' "$sd/launch.sh")"
+  nohup bash "$HERE/watchdog.sh" "$s" "$sd" >> "$sd/watchdog.out" 2>&1 &
+  echo $! > "$sd/watchdog.pid"
+  disown 2>/dev/null || true
+
+  bash "$HERE/notify.sh" "auto-claude gestartet" "$s: $(basename "$repo")" || true
+  echo "Gestartet: $s  (Repo: $repo)"
+  echo "  Ziel:      /goal $goal_text"
+  echo "  Reviewer:  ${AC_REVIEWER:-$REVIEWER}   Auto-Push: ${AC_AUTO_PUSH:-$AUTO_PUSH}   Modus: $PERMISSION_MODE"
+  echo "  Ansehen:   auto-claude attach $s      (lösen: Strg+B, dann D)"
+  echo "  Beenden:   auto-claude stop $s"
+}
+
+cmd_attach() { need tmux "brew install tmux"; local s; s="$(pick_session "${1:-}")"; exec tmux attach -t "$s"; }
+
+cmd_status() {
+  echo "Einstellungen: Reviewer=$REVIEWER  Auto-Push=$AUTO_PUSH  Modus=$PERMISSION_MODE  ntfy=$([ -n "$NTFY_TOPIC" ] && echo an || echo aus)"
+  if ! command -v tmux >/dev/null 2>&1; then echo "tmux fehlt (brew install tmux)."; return 0; fi
+  local s sd any=0
+  for s in $(list_sessions); do
+    any=1; sd="$AC_STATE_ROOT/$s"
+    echo "- $s"
+    if watchdog_pid_alive "$sd"; then echo "    Watchdog: läuft"; else echo "    Watchdog: AUS"; fi
+    if [ -f "$sd/last-verify.log" ]; then echo "    Letzte Prüfung: $(grep -E '^ERGEBNIS' "$sd/last-verify.log" | tail -n 1) ($(date -r "$sd/last-verify.log" '+%d.%m. %H:%M'))"; else echo "    Letzte Prüfung: noch keine"; fi
+    echo "    Hook-Blocks: $(cat "$sd/hook-blocks" 2>/dev/null || echo 0)/$MAX_HOOK_BLOCKS"
+    [ -f "$sd/assumptions.md" ] && echo "    Annahmen-Protokoll: $sd/assumptions.md"
+  done
+  [ "$any" -eq 1 ] || echo "Keine auto-claude-Session läuft."
+}
+
+cmd_stop() {
+  need tmux "brew install tmux"
+  local s sd
+  s="$(pick_session "${1:-}")"; sd="$AC_STATE_ROOT/$s"
+  if watchdog_pid_alive "$sd"; then kill "$(cat "$sd/watchdog.pid")" 2>/dev/null || true; fi
+  if tmux has-session -t "$s" 2>/dev/null; then tmux kill-session -t "$s"; echo "Session $s beendet."; else echo "Session $s lief nicht."; fi
+}
+
+cmd_doctor() {
+  local t
+  for t in tmux claude git gh uv agy codex perl shasum caffeinate osascript curl; do
+    if command -v "$t" >/dev/null 2>&1; then echo "OK      $t"; else echo "fehlt   $t"; fi
+  done
+  if command -v codex >/dev/null 2>&1; then
+    if codex login status >/dev/null 2>&1; then echo "OK      codex eingeloggt"; else echo "fehlt   codex-Login (einmal 'codex login')"; fi
+  fi
+  if command -v gh >/dev/null 2>&1; then
+    if gh auth status >/dev/null 2>&1; then echo "OK      gh angemeldet"; else echo "fehlt   gh-Login (nur für AUTO_PUSH/CI nötig)"; fi
+  fi
+  [ -f "$AC_HOME/hook-settings.json" ] && echo "OK      hook-settings.json" || echo "fehlt   hook-settings.json (install.sh ausführen)"
+}
+
+case "${1:-help}" in
+  start) shift; cmd_start "$@" ;;
+  attach) shift; cmd_attach "$@" ;;
+  status) cmd_status ;;
+  stop) shift; cmd_stop "$@" ;;
+  test-notify) bash "$HERE/notify.sh" "auto-claude Test" "Wenn du das liest, funktionieren die Mitteilungen." && echo "Testmeldung gesendet (macOS$([ -n "$NTFY_TOPIC" ] && echo ' + ntfy'))." ;;
+  ntfy-topic)
+    if [ -n "$NTFY_TOPIC" ]; then echo "In der ntfy-App ein Thema abonnieren: $NTFY_TOPIC  (Server ntfy.sh)"; else echo "Kein NTFY_TOPIC in $AC_HOME/config.env gesetzt."; fi ;;
+  doctor) cmd_doctor ;;
+  help|-h|--help) usage ;;
+  *) echo "Unbekannter Befehl: $1" >&2; usage; exit 1 ;;
+esac
