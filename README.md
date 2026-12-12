@@ -1,137 +1,137 @@
 # auto-claude
 
-Lass [Claude Code](https://code.claude.com) auf deinem Mac (oder Linux-Rechner) **autonom, geprüft und überwacht** durcharbeiten – ohne Zusatzkosten über dein bestehendes Abo. Ein kleines Bash-Setup, das Claude Codes eigene Bausteine (`/goal`, Stop-Hook, Auto-Modus) mit einer harten Qualitätsprüfung, einem Watchdog und optionalen Zweit-Reviewern (Gemini „agy“, OpenAI „codex“) verbindet.
+Let [Claude Code](https://code.claude.com) keep working on your Mac (or Linux machine) **autonomously, with checks and monitoring**, at no extra cost beyond your existing subscription. A small Bash setup that combines Claude Code's own building blocks (`/goal`, Stop hook, auto mode) with hard quality gates, a watchdog and optional second reviewers (Gemini "agy", OpenAI "codex").
 
-> Unabhängiges Community-Projekt, nicht mit Anthropic, OpenAI oder Google verbunden. Nutzung auf eigene Verantwortung (siehe [Sicherheit](#sicherheit--datenschutz)).
+> Independent community project, not affiliated with Anthropic, OpenAI or Google. Use at your own risk (see [Security & privacy](#security--privacy)).
 
-## Was es tut
+## What it does
 
-| Baustein | Aufgabe |
+| Component | Role |
 |---|---|
-| `auto-claude` | Startet Claude Code in einer `tmux`-Session (mit `caffeinate`, damit der Mac wach bleibt) und gibt ein Ziel per `/goal` vor. |
-| `stop-hook.sh` + `verify.sh` | Bevor Claude „fertig“ sein darf, laufen Prüfungen (Lint, Typen, Tests, Check auf verbotene Dateien). Rot → Claude bekommt den Fehler zurück und arbeitet weiter. |
-| `review.sh` | Optional: `agy` und/oder `codex` prüfen den Diff als unabhängige, lesende Zweitmeinung. |
-| `watchdog.sh` | Beobachtet die Session: schickt nach „Automatic continue stopped“ einen Fortsetzungs-Prompt, meldet Hänger, offene Rückfragen und das Ende. |
-| `notify.sh` | macOS-Mitteilung + optional Push aufs Handy via [ntfy](https://ntfy.sh) (nur kurze Statusmeldungen). |
+| `auto-claude` | Starts Claude Code inside a `tmux` session (wrapped in `caffeinate` so the Mac stays awake) and sets a goal via `/goal`. |
+| `stop-hook.sh` + `verify.sh` | Before Claude is allowed to finish, checks run (lint, types, tests, forbidden-file check). If they fail, Claude gets the error back and keeps working. |
+| `review.sh` | Optional: `agy` and/or `codex` review the diff as an independent, read-only second opinion. |
+| `watchdog.sh` | Watches the session: sends a continuation prompt after "Automatic continue stopped", and reports stalls, unanswered prompts and the end of the session. |
+| `notify.sh` | macOS notification + optional push to your phone via [ntfy](https://ntfy.sh) (short status messages only). |
 
-Die globale `~/.claude/settings.json` wird **nicht** verändert: Der Hook wird nur per `claude --settings ~/.auto-claude/hook-settings.json` für auto-claude-Läufe geladen.
+Your global `~/.claude/settings.json` is **not** modified: the hook is loaded only for auto-claude runs via `claude --settings ~/.auto-claude/hook-settings.json`.
 
-## Voraussetzungen
+## Requirements
 
-- macOS (getestet) oder Linux, `bash` ≥ 3.2, `git`, `perl` (ist auf macOS vorhanden)
-- [Claude Code](https://code.claude.com) mit Abo-Login
+- macOS (tested) or Linux, `bash` ≥ 3.2, `git`, `perl` (included with macOS)
+- [Claude Code](https://code.claude.com), logged in with a subscription
 - `tmux` (`brew install tmux`)
-- Optional: `gh` (Push/CI), `uv` / `npm` / `cargo` für die automatische Prüf-Erkennung, `agy` (Antigravity/Gemini), `codex` (`npm install -g @openai/codex` bzw. mit `--prefix ~/.local` ohne sudo)
+- Optional: `gh` (push/CI), `uv` / `npm` / `cargo` for automatic check detection, `agy` (Antigravity/Gemini), `codex` (`npm install -g @openai/codex`, or add `--prefix ~/.local` to install without sudo)
 
 ## Installation
 
 ```bash
-git clone <dieses-repo> ~/Projects/auto-claude
+git clone <this-repo> ~/Projects/auto-claude
 cd ~/Projects/auto-claude
-./install.sh          # legt Symlinks in ~/.auto-claude und ~/.local/bin an
-auto-claude doctor    # prüft Voraussetzungen
+./install.sh          # creates symlinks in ~/.auto-claude and ~/.local/bin
+auto-claude doctor    # checks requirements
 ```
 
-`install.sh` ist idempotent, überschreibt nie deine `config.env` und erzeugt beim ersten Mal ein zufälliges ntfy-Thema (`--no-topic` verhindert das). Git-Änderungen am Repo wirken sofort, weil nur verlinkt wird.
+`install.sh` is idempotent, never overwrites your `config.env`, and generates a random ntfy topic on first run (`--no-topic` disables this). Changes in the Git checkout take effect immediately because everything is symlinked.
 
-## Schnellstart
+## Quick start
 
 ```bash
-# Plan abarbeiten lassen
-auto-claude start ~/Projects/mein-projekt --plan docs/PLAN.md
+# Work through a plan
+auto-claude start ~/Projects/my-project --plan docs/PLAN.md
 
-# Eigenes Ziel, mit Zweit-Reviewern und automatischem Push (nie --force, nie auf main/master)
-auto-claude start ~/Projects/mein-projekt --goal "Alle Tests grün und Feature X fertig" --reviewer both --push
+# Custom goal, with second reviewers and automatic push (never --force, never on main/master)
+auto-claude start ~/Projects/my-project --goal "All tests green and feature X done" --reviewer both --push
 
-auto-claude status        # Überblick
-auto-claude attach        # live zuschauen / eingreifen (lösen: Strg+B, dann D)
-auto-claude stop          # beenden
+auto-claude status        # overview
+auto-claude attach        # watch live / intervene (detach: Ctrl+B, then D)
+auto-claude stop          # stop
 ```
 
-Beim ersten Start in einem neuen Ordner fragt Claude Code ggf. nach Vertrauen für den Ordner – einmal bestätigen (`attach`). Der Watchdog meldet dich, falls Claude auf eine Eingabe wartet.
+The first time it starts in a new folder, Claude Code may ask you to trust that folder. Confirm once (`attach`). The watchdog notifies you if Claude is waiting for input.
 
-## Befehle
+## Commands
 
-| Befehl | Wirkung |
+| Command | Effect |
 |---|---|
-| `start <repo> [--goal "…"] [--plan datei] [--push] [--reviewer agy\|codex\|both\|none] [--name n]` | Session `ac-<ordner>` starten |
-| `attach [name]` | Verbinden |
-| `status` | Sessions, letzte Prüfung, Watchdog, Einstellungen |
-| `stop [name]` | Session + zugehörigen Watchdog beenden |
-| `test-notify` | Testmeldung |
-| `ntfy-topic` | Abo-Adresse für die ntfy-App anzeigen |
-| `doctor` | Voraussetzungen prüfen |
+| `start <repo> [--goal "…"] [--plan file] [--push] [--reviewer agy\|codex\|both\|none] [--name n]` | Start session `ac-<folder>` |
+| `attach [name]` | Attach to the session |
+| `status` | Sessions, last check, watchdog, settings |
+| `stop [name]` | Stop the session and its watchdog |
+| `test-notify` | Send a test notification |
+| `ntfy-topic` | Show the subscription topic for the ntfy app |
+| `doctor` | Check requirements |
 
-## Konfiguration
+## Configuration
 
-Datei `~/.auto-claude/config.env` (Vorlage: [`config.env.example`](config.env.example), Rechte 600, **nicht** im Git):
+File `~/.auto-claude/config.env` (template: [`config.env.example`](config.env.example), permissions 600, **not** tracked by Git):
 
-| Variable | Standard | Bedeutung |
+| Variable | Default | Meaning |
 |---|---|---|
-| `NTFY_TOPIC` | zufällig | ntfy-Thema; leer = nur macOS-Mitteilungen |
-| `REVIEWER` | `none` | `none`, `agy`, `codex` oder `both` |
-| `AUTO_PUSH` | `0` | `1` = nach grüner Prüfung `git push` + `gh run watch` |
-| `WATCHDOG_INTERVAL` | 120 | Sekunden zwischen Prüfungen |
-| `STALL_MINUTES` | 25 | Minuten ohne Bildschirmänderung bis zur Meldung |
-| `MAX_HOOK_BLOCKS` | 5 | So oft schickt der Hook Claude bei roter Prüfung zurück, dann Meldung |
-| `MAX_REVIEW_BLOCKS` | 2 | So oft dürfen Reviewer-Funde Claude zurückschicken |
-| `REVIEW_TIMEOUT` | 600 | Sekunden pro Reviewer |
-| `PERMISSION_MODE` | `auto` | Claude-Berechtigungsmodus (z. B. `acceptEdits` als Fallback) |
+| `NTFY_TOPIC` | random | ntfy topic; empty = macOS notifications only |
+| `REVIEWER` | `none` | `none`, `agy`, `codex` or `both` |
+| `AUTO_PUSH` | `0` | `1` = `git push` + `gh run watch` after a passing check |
+| `WATCHDOG_INTERVAL` | 120 | Seconds between watchdog checks |
+| `STALL_MINUTES` | 25 | Minutes without a screen change before a notification is sent |
+| `MAX_HOOK_BLOCKS` | 5 | How many times the hook may send Claude back on a failing check before giving up and notifying you |
+| `MAX_REVIEW_BLOCKS` | 2 | How many times reviewer findings may send Claude back |
+| `REVIEW_TIMEOUT` | 600 | Seconds per reviewer run |
+| `PERMISSION_MODE` | `auto` | Claude permission mode (e.g. `acceptEdits` as a fallback) |
 
-### Pro Repo anpassen
+### Per-repo settings
 
-Ohne das Repo anzufassen: `~/.auto-claude/repos/<ordnername>.env`, oder `<repo>/.auto-claude.env`. Gelesen werden nur `VERIFY_CMD`, `ALLOW_REGEX`, `FORBIDDEN_REGEX`, `REVIEWER`, `AUTO_PUSH`, `MAX_HOOK_BLOCKS`, `MAX_REVIEW_BLOCKS` (kein Shell-Sourcing). Beispiel: [`examples/repo.env.example`](examples/repo.env.example).
+Without touching the repo: `~/.auto-claude/repos/<folder-name>.env`, or `<repo>/.auto-claude.env`. Only `VERIFY_CMD`, `ALLOW_REGEX`, `FORBIDDEN_REGEX`, `REVIEWER`, `AUTO_PUSH`, `MAX_HOOK_BLOCKS` and `MAX_REVIEW_BLOCKS` are read (the files are not sourced as shell code). Example: [`examples/repo.env.example`](examples/repo.env.example).
 
-### Was `verify.sh` prüft
+### What `verify.sh` checks
 
-1. **Verbotene Dateien** in Änderungen (Arbeitsbaum, Index, unpushte Commits): standardmäßig `eingang/`, `testdaten/`, `ausgabe/`, `*.xlsx`, `*.xls`, `*.csv`, `.env*` – Ausnahmen: `tests/fixtures/golden/` und `.env.example`. Anpassbar über `FORBIDDEN_REGEX` / `ALLOW_REGEX`. Es werden nur Dateinamen gemeldet, nie Inhalte.
-2. **Python/uv** (`pyproject.toml`): `ruff check`, `ruff format --check`, `mypy` (falls konfiguriert), `pytest` (falls vorhanden)
-3. **Node** (`package.json` mit Test-Skript): `npm test`
+1. **Forbidden files** among the changes (working tree, index, unpushed commits): by default `eingang/`, `testdaten/`, `ausgabe/`, `*.xlsx`, `*.xls`, `*.csv`, `.env*`. Exceptions: `tests/fixtures/golden/` and `.env.example`. Configurable via `FORBIDDEN_REGEX` / `ALLOW_REGEX`. Only file names are reported, never contents.
+2. **Python/uv** (`pyproject.toml`): `ruff check`, `ruff format --check`, `mypy` (if configured), `pytest` (if present)
+3. **Node** (`package.json` with a test script): `npm test`
 4. **Rust** (`Cargo.toml`): `cargo test`
-5. Oder alles ersetzt durch `VERIFY_CMD`.
-6. Optional bei `AUTO_PUSH=1`: `git push` (nie `--force`, nie auf `main`/`master`) und `gh run watch` auf den CI-Lauf.
+5. Or replace all of the above with `VERIFY_CMD`.
+6. Optionally, with `AUTO_PUSH=1`: `git push` (never `--force`, never on `main`/`master`) and `gh run watch` for the CI run.
 
 Log: `~/.auto-claude/state/<session>/last-verify.log`.
 
-## Reviewer (optional)
+## Reviewers (optional)
 
-`REVIEWER=agy|codex|both` (oder `--reviewer`). Nach grüner Prüfung erhält der Reviewer den Git-Diff, antwortet kurz auf Deutsch und beendet mit `VERDICT: OK` oder `VERDICT: ISSUES`. Bei `ISSUES` bekommt Claude die Funde zurück (höchstens `MAX_REVIEW_BLOCKS`-mal). Ergebnis: `state/<session>/review.md`.
+`REVIEWER=agy|codex|both` (or `--reviewer`). After a passing check, the reviewer receives the Git diff, replies briefly in German and ends with `VERDICT: OK` or `VERDICT: ISSUES`. On `ISSUES`, Claude gets the findings back (at most `MAX_REVIEW_BLOCKS` times). Result: `state/<session>/review.md`.
 
-- `both` = erst `agy`, dann `codex`. Ist `codex` nicht installiert oder nicht eingeloggt, wird es **übersprungen** (Hinweis im Log/Review). Einmalig `codex login` ausführen.
-- Die Reviewer laufen in einem **leeren Temp-Ordner** (kein Repo-Zugriff, `agy --mode plan`, `codex exec --sandbox read-only`) und sehen nur den Diff; `eingang/`, `*.csv`, `*.xlsx`, `.env*` werden herausgefiltert.
+- `both` = `agy` first, then `codex`. If `codex` is not installed or not logged in, it is **skipped** (noted in the log/review). Run `codex login` once.
+- Reviewers run in an **empty temp folder** (no access to the repo, `agy --mode plan`, `codex exec --sandbox read-only`) and only see the diff; `eingang/`, `*.csv`, `*.xlsx` and `.env*` are filtered out.
 
-## Push-Nachrichten (ntfy)
+## Push notifications (ntfy)
 
-1. ntfy-App installieren (Android/iOS), Thema aus `auto-claude ntfy-topic` abonnieren (Server ntfy.sh).
-2. `auto-claude test-notify`.
+1. Install the ntfy app (Android/iOS) and subscribe to the topic shown by `auto-claude ntfy-topic` (server ntfy.sh).
+2. Run `auto-claude test-notify`.
 
-Das Thema ist faktisch ein Passwort: lang und zufällig lassen, nicht teilen. Es werden nur kurze Statusmeldungen gesendet (z. B. „Prüfung grün“, „Blocker“), nie Code oder Daten.
+The topic is effectively a password: keep it long and random, and don't share it. Only short status messages are sent (e.g. "Prüfung grün" = check passed, "Blocker"), never code or data.
 
-## Sicherheit & Datenschutz
+## Security & privacy
 
-- `auto`-Modus nimmt Claude viele Rückfragen ab. Nutze auto-claude nur in Repos und Ordnern, in denen das für dich vertretbar ist.
-- Reviewer senden den (gefilterten) Diff an OpenAI bzw. Google. Bei Kundenprojekten vorher prüfen, ob das vertraglich zulässig ist (z. B. AVV).
-- Der Watchdog fasst nur die eigene tmux-Session an; `stop` beendet nur `ac-*`-Sessions und den dazugehörigen Watchdog.
-- Tokens/Secrets werden nirgends geloggt; `config.env` hat Rechte 600 und steht in `.gitignore`.
-- Der Watchdog erkennt die Meldung „Automatic continue stopped“ anhand des Bildschirmtexts; ändert Claude Code diese Formulierung, muss das Muster in `watchdog.sh` angepasst werden.
+- `auto` mode removes many permission prompts from Claude. Only use auto-claude in repos and folders where you are comfortable with that.
+- Reviewers send the (filtered) diff to OpenAI or Google. For client projects, check beforehand whether this is contractually allowed (e.g. a data processing agreement).
+- The watchdog only touches its own tmux session; `stop` only ends `ac-*` sessions and their watchdog.
+- Tokens/secrets are never logged; `config.env` has permissions 600 and is listed in `.gitignore`.
+- The watchdog detects the "Automatic continue stopped" message from the on-screen text; if Claude Code changes this wording, the pattern in `watchdog.sh` has to be updated.
 
-## Dateien
+## Files
 
 ```
 auto-claude          CLI (start/attach/status/stop/…)
-lib.sh               gemeinsame Funktionen, Config-Loader
-verify.sh            Prüfungen (+ optional Push/CI)
-stop-hook.sh         Claude-Stop-Hook (JSON-Block bei Fehlern)
-review.sh            Zweit-Reviewer (agy/codex/both)
-watchdog.sh          tmux-Überwachung
-notify.sh            macOS-Mitteilung + ntfy
-install.sh           Symlinks + Erstkonfiguration
-config.env.example   Konfigurationsvorlage
-hook-settings.json.tmpl  Vorlage der Hook-Einstellungen
-tests/smoke.sh       Selbsttest (keine echten Claude-/Reviewer-Läufe)
+lib.sh               shared functions, config loader
+verify.sh            checks (+ optional push/CI)
+stop-hook.sh         Claude Stop hook (JSON block on failure)
+review.sh            second reviewers (agy/codex/both)
+watchdog.sh          tmux monitoring
+notify.sh            macOS notification + ntfy
+install.sh           symlinks + initial configuration
+config.env.example   configuration template
+hook-settings.json.tmpl  template for the hook settings
+tests/smoke.sh       self-test (no real Claude or reviewer runs)
 ```
 
-Laufzeitdaten (`~/.auto-claude/state/<session>/`): `last-verify.log`, `review.md`, `assumptions.md` (Entscheidungen, die Claude statt einer Rückfrage getroffen hat), `watchdog.log`.
+Runtime data (`~/.auto-claude/state/<session>/`): `last-verify.log`, `review.md`, `assumptions.md` (decisions Claude made instead of asking a question), `watchdog.log`.
 
 ## Tests
 
@@ -139,14 +139,14 @@ Laufzeitdaten (`~/.auto-claude/state/<session>/`): `last-verify.log`, `review.md
 bash tests/smoke.sh
 ```
 
-Prüft Syntax, Hilfe/Status, `verify.sh` (grün/rot/Golden-Ausnahme), Stop-Hook-JSON inkl. Block-Limit, Reviewer mit Attrappen und den Watchdog gegen eine Test-tmux-Session.
+Checks syntax, help/status, `verify.sh` (pass/fail/golden exception), the Stop-hook JSON including the block limit, reviewers with stubs, and the watchdog against a test tmux session.
 
-## Deinstallation
+## Uninstall
 
 ```bash
-rm ~/.local/bin/auto-claude && rm -r ~/.auto-claude   # Achtung: löscht auch config.env und state/
+rm ~/.local/bin/auto-claude && rm -r ~/.auto-claude   # Warning: also deletes config.env and state/
 ```
 
-## Lizenz
+## License
 
 [MIT](LICENSE)
