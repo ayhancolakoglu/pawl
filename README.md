@@ -16,6 +16,30 @@ Let [Claude Code](https://code.claude.com) keep working on your Mac (or Linux ma
 
 Your global `~/.claude/settings.json` is **not** modified: the hook is loaded only for auto-claude runs via `claude --settings ~/.auto-claude/hook-settings.json`.
 
+## How it works
+
+```mermaid
+flowchart TD
+    A["1. auto-claude init<br/>short planning interview with you"] --> B["docs/PLAN.md<br/>(committed)"]
+    B --> C["2. auto-claude start<br/>tmux + caffeinate / systemd-inhibit<br/>save session base SHA<br/>freeze .auto-claude.env"]
+    C --> D["3. Claude Code works<br/>auto mode, /goal from the plan or --goal"]
+    W["watchdog.sh<br/>sends a continuation prompt,<br/>reports stalls and open prompts"] -.-> D
+    D -->|"Claude wants to stop"| H{{"Stop hook"}}
+    H --> V["4. verify.sh<br/>forbidden-file check since session start<br/>+ lint / types / tests"]
+    V -->|"red"| VB["log back to Claude<br/>(max MAX_HOOK_BLOCKS = 5)"]
+    VB --> D
+    V -->|"green"| R{"5. review.sh<br/>agy and/or codex review<br/>the diff since session start<br/>(only if REVIEWER is set)"}
+    R -->|"VERDICT: ISSUES"| RB["findings back to Claude<br/>(max MAX_REVIEW_BLOCKS = 2)"]
+    RB --> D
+    R -->|"reviewer failed<br/>(timeout, error, no verdict)"| N
+    R -->|"VERDICT: OK<br/>or no reviewer"| P["6. git push + wait for CI<br/>(only with AUTO_PUSH=1)"]
+    P -->|"push / CI failed"| VB
+    P --> N["7. notify.sh<br/>macOS notification + ntfy push"]
+```
+
+- A failed reviewer never counts as OK: the notification says the changes were not reviewed, nothing is pushed, and the review is retried on the next stop.
+- If the limits are used up (checks still red, or issues still reported), Claude is no longer sent back; you get a notification instead and nothing is pushed.
+
 ## Requirements
 
 - macOS (tested) or Linux, `bash` ≥ 3.2, `git`, `perl` (included with macOS), `shasum` or `sha1sum`. On Linux, `systemd-inhibit` keeps the machine awake if available; without it the run still starts.
