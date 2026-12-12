@@ -16383,7 +16383,8 @@ function readStatus(meta, alive) {
     hookBlocks: readInt(join(sd, "hook-blocks")),
     reviewBlocks: readInt(join(sd, "review-blocks")),
     watchdog: watchdogAlive(sd),
-    watchdogLast: wdLines[wdLines.length - 1] || void 0
+    watchdogLast: wdLines[wdLines.length - 1] || void 0,
+    stopRequested: existsSync2(join(sd, "stop-requested"))
   };
 }
 function capturePane(session, history = 1e3) {
@@ -16564,7 +16565,8 @@ function StatusBar({ meta, status, activity, now, width }) {
           meta.maxReviewBlocks
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, children: " review" })
-      ] })
+      ] }),
+      status.stopRequested ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: "yellow", children: "\u25A0 stop after milestone requested" }) : null
     ] })
   ] });
 }
@@ -16804,6 +16806,7 @@ function plainStatus(session) {
     `review:   ${s.review.state}${rv ? ` ${rv}` : ""}`,
     `push:     ${s.push.state}${s.push.ci ? ` ci=${s.push.ci}` : ""}`,
     `watchdog: ${s.watchdog ? "on" : "off"}`,
+    `stop:     ${s.stopRequested ? "after milestone requested" : "no"}`,
     `blocks:   ${s.hookBlocks}/${meta.maxHookBlocks} checks, ${s.reviewBlocks}/${meta.maxReviewBlocks} review`
   ].join(`
 `);
