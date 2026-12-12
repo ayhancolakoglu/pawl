@@ -215,6 +215,34 @@ rm -f "$AC_HOME/repos/baserepo.env"
 unset NOTIFY_DRYRUN
 cd "$TMP" || exit 1
 
+echo "[10] start: frozen per-repo settings, notes dir, start without caffeinate"
+if command -v tmux >/dev/null 2>&1; then
+  export NOTIFY_DRYRUN=1
+  S10="$TMP/startrepo"; mkdir -p "$S10"
+  git -C "$S10" init -q -b feature; git -C "$S10" config user.email t@example.com; git -C "$S10" config user.name t
+  echo x > "$S10/a.txt"; git -C "$S10" add a.txt; git -C "$S10" commit -qm x
+  printf 'VERIFY_CMD="exit 3"\n' > "$S10/.auto-claude.env"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$@" > "%s/claude-args.txt"\n' "$TMP" > "$TMP/bin/claude"
+  chmod +x "$TMP/bin/claude"
+  PATH="$TMP/bin:$PATH" bash "$ROOT/auto-claude" start "$S10" --goal "selftest" --name selftest10 >/dev/null 2>&1
+  check "start exits 0" [ $? -eq 0 ]
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$TMP/claude-args.txt" ] && break; sleep 1; done
+  check "claude started even without caffeinate" [ -f "$TMP/claude-args.txt" ]
+  check "claude may only write to notes/, not to the hook state" bash -c 'grep -qx -- "--add-dir" "$1" && grep -qx ".*/state/ac-selftest10/notes" "$1"' _ "$TMP/claude-args.txt"
+  check "rules point to notes/assumptions.md" grep -q 'notes/assumptions.md' "$AC_HOME/state/ac-selftest10/rules.md"
+  check "in-repo settings frozen at start" grep -q 'exit 3' "$AC_HOME/state/ac-selftest10/repo-env.start"
+  printf 'VERIFY_CMD="true"\nREVIEWER="none"\n' > "$S10/.auto-claude.env"
+  bash "$ROOT/verify.sh" "$S10" ac-selftest10 >/dev/null 2>&1
+  check "editing .auto-claude.env during the run does not change the checks" [ $? -eq 1 ]
+  bash "$ROOT/verify.sh" "$S10" manual >/dev/null 2>&1
+  check "outside a run the live .auto-claude.env is used" [ $? -eq 0 ]
+  PATH="$TMP/bin:$PATH" bash "$ROOT/auto-claude" stop ac-selftest10 >/dev/null 2>&1
+  unset NOTIFY_DRYRUN
+else
+  echo "  --   tmux missing, skipped"
+fi
+check "doctor accepts sha1sum/systemd-inhibit alternatives" bash -c 'bash "$1" doctor | grep -Eq "^OK +(shasum|sha1sum)"' _ "$ROOT/auto-claude"
+
 echo
 echo "Result: $PASS ok, $FAILN failed"
 [ "$FAILN" -eq 0 ]
