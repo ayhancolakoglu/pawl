@@ -41,10 +41,17 @@ ac_apply_env_overrides() {
 # of KEY=VALUE lines is read. Sources (later ones win):
 #   1. <repo>/.auto-claude.env
 #   2. ~/.auto-claude/repos/<folder-name>.env   (outside the repo, nothing needed inside it)
+# ac_load_repo_env <repo> [session]: inside an auto-claude run, (1) is read from the copy that
+# "auto-claude start" froze in state/<session>/repo-env.start, so Claude cannot weaken its own checks
+# (VERIFY_CMD, REVIEWER=none, MAX_HOOK_BLOCKS=0 ...) by editing .auto-claude.env during the run.
 ac_load_repo_env() {
-  local repo="$1" base file line key val
+  local repo="$1" session="${2:-}" base file line key val inrepo
   base="$(basename "$repo")"
-  for file in "$repo/.auto-claude.env" "$AC_HOME/repos/$base.env"; do
+  inrepo="$repo/.auto-claude.env"
+  if [ -n "$session" ] && [ -f "$AC_STATE_ROOT/$session/repo-env.start" ]; then
+    inrepo="$AC_STATE_ROOT/$session/repo-env.start"
+  fi
+  for file in "$inrepo" "$AC_HOME/repos/$base.env"; do
     [ -f "$file" ] || continue
     while IFS= read -r line || [ -n "$line" ]; do
       case "$line" in ''|\#*) continue ;; esac
@@ -67,13 +74,16 @@ ac_run_timeout() {
   perl -e 'alarm shift @ARGV; exec @ARGV or die "exec failed: $!\n"' "$secs" "$@"
 }
 
+# SHA-1 of stdin: shasum (macOS, most Linux) or sha1sum (coreutils) as a fallback.
+ac_sha() { if command -v shasum >/dev/null 2>&1; then shasum; else sha1sum; fi; }
+
 # Fingerprint of the repo state (HEAD + status + diff) to avoid unnecessary repeated work.
 ac_fingerprint() {
   ( cd "$1" 2>/dev/null && {
       git rev-parse HEAD 2>/dev/null
       git status --porcelain --untracked-files=all 2>/dev/null
-      git diff HEAD 2>/dev/null | shasum
-    } | shasum | cut -d' ' -f1 )
+      git diff HEAD 2>/dev/null | ac_sha
+    } | ac_sha | cut -d' ' -f1 )
 }
 
 # Session base: the commit HEAD pointed to when "auto-claude start" ran (state/<session>/base-sha).

@@ -8,7 +8,7 @@ Let [Claude Code](https://code.claude.com) keep working on your Mac (or Linux ma
 
 | Component | Role |
 |---|---|
-| `auto-claude` | Starts Claude Code inside a `tmux` session (wrapped in `caffeinate` so the Mac stays awake) and sets a goal via `/goal`. |
+| `auto-claude` | Starts Claude Code inside a `tmux` session (wrapped in `caffeinate` on macOS or `systemd-inhibit` on Linux so the machine stays awake) and sets a goal via `/goal`. |
 | `stop-hook.sh` + `verify.sh` | Before Claude is allowed to finish, checks run (lint, types, tests, forbidden-file check). If they fail, Claude gets the error back and keeps working. |
 | `review.sh` | Optional: `agy` and/or `codex` review the diff as an independent, read-only second opinion. |
 | `watchdog.sh` | Watches the session: sends a continuation prompt after "Automatic continue stopped", and reports stalls, unanswered prompts and the end of the session. |
@@ -18,7 +18,7 @@ Your global `~/.claude/settings.json` is **not** modified: the hook is loaded on
 
 ## Requirements
 
-- macOS (tested) or Linux, `bash` ≥ 3.2, `git`, `perl` (included with macOS)
+- macOS (tested) or Linux, `bash` ≥ 3.2, `git`, `perl` (included with macOS), `shasum` or `sha1sum`. On Linux, `systemd-inhibit` keeps the machine awake if available; without it the run still starts.
 - [Claude Code](https://code.claude.com), logged in with a subscription
 - `tmux` (`brew install tmux`)
 - Optional: `gh` (push/CI), `uv` / `npm` / `cargo` for automatic check detection, `agy` (Antigravity/Gemini), `codex` (`npm install -g @openai/codex`, or add `--prefix ~/.local` to install without sudo)
@@ -101,6 +101,8 @@ File `~/.auto-claude/config.env` (template: [`config.env.example`](config.env.ex
 
 Without touching the repo: `~/.auto-claude/repos/<folder-name>.env`, or `<repo>/.auto-claude.env`. Only `VERIFY_CMD`, `ALLOW_REGEX`, `FORBIDDEN_REGEX`, `REVIEWER`, `AUTO_PUSH`, `MAX_HOOK_BLOCKS` and `MAX_REVIEW_BLOCKS` are read (the files are not sourced as shell code). Example: [`examples/repo.env.example`](examples/repo.env.example).
 
+`<repo>/.auto-claude.env` is **frozen when `auto-claude start` runs** (copied to `state/<session>/repo-env.start`). Changes Claude makes to it during the run (e.g. `VERIFY_CMD="true"` or `REVIEWER=none`) have no effect on the hook; they only apply to the next `start` or to `verify.sh`/`review.sh` run by hand. `~/.auto-claude/repos/<folder-name>.env` lies outside the repo and is read live.
+
 ### What `verify.sh` checks
 
 1. **Forbidden files** among the changes (working tree, index, unpushed commits, and every commit since the session started, including files that were added and deleted again): by default typical secret/credential files: `.env` and `.env.*` (except `.env.example`, `.env.sample`, `.env.template`), `*.pem`, `*.key`, `id_rsa*` and `credentials.json`. Add project-specific folders or extensions via `FORBIDDEN_REGEX` (e.g. data folders, `*.csv`, `*.xlsx`); `ALLOW_REGEX` lifts a match. Both can be set per repo in `~/.auto-claude/repos/<folder-name>.env`. Only file names are reported, never contents.
@@ -132,6 +134,7 @@ The topic is effectively a password: keep it long and random, and don't share it
 ## Security & privacy
 
 - `auto` mode removes many permission prompts from Claude. Only use auto-claude in repos and folders where you are comfortable with that.
+- Claude gets extra write access only to `state/<session>/notes/` (for `assumptions.md`), not to the hook's counters and fingerprints. The checks themselves (tests, `package.json` scripts, `pyproject.toml`) live in the repo, so review what Claude changed there before you trust a green run.
 - Reviewers send the (filtered) diff to OpenAI or Google. For client projects, check beforehand whether this is contractually allowed (e.g. a data processing agreement).
 - The watchdog only touches its own tmux session; `stop` only ends `ac-*` sessions and their watchdog.
 - Tokens/secrets are never logged; `config.env` has permissions 600 and is listed in `.gitignore`.
@@ -153,7 +156,7 @@ hook-settings.json.tmpl  template for the hook settings
 tests/smoke.sh       self-test (no real Claude or reviewer runs)
 ```
 
-Runtime data (`~/.auto-claude/state/<session>/`): `last-verify.log`, `review.md`, `assumptions.md` (decisions Claude made instead of asking a question), `watchdog.log`.
+Runtime data (`~/.auto-claude/state/<session>/`): `last-verify.log`, `review.md`, `notes/assumptions.md` (decisions Claude made instead of asking a question), `repo-env.start` (frozen per-repo settings), `watchdog.log`.
 
 ## Tests
 
