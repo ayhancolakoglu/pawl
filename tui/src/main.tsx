@@ -98,6 +98,7 @@ function plainStatus(session: string): string {
 		`review:   ${s.review.state}${rv ? ` ${rv}` : ''}`,
 		`push:     ${s.push.state}${s.push.ci ? ` ci=${s.push.ci}` : ''}`,
 		`watchdog: ${s.watchdog ? 'on' : 'off'}`,
+		`stop:     ${s.stopRequested ? 'after milestone requested' : 'no'}`,
 		`blocks:   ${s.hookBlocks}/${meta.maxHookBlocks} checks, ${s.reviewBlocks}/${meta.maxReviewBlocks} review`,
 	].join('\n');
 }

@@ -212,6 +212,7 @@ function StatusBar({ meta, status, activity, now, width }: { meta: SessionMeta; 
 					</Text>
 					<Text dimColor> review</Text>
 				</Field>
+				{status.stopRequested ? <Text color="yellow">■ stop after milestone requested</Text> : null}
 			</Box>
 		</Box>
 	);
