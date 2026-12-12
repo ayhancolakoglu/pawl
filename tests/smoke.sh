@@ -115,6 +115,27 @@ if command -v tmux >/dev/null 2>&1; then
   sleep 3; kill "$WP" 2>/dev/null; wait "$WP" 2>/dev/null
   check "continuation prompt arrived via send-keys" grep -q 'continue working' "$TMP/received.txt"
   check "watchdog exits after session end (log)" grep -q 'watchdog exiting' "$TMP/wd/watchdog.log"
+  # Run looks finished: checks passed for the current repo state -> the stall message says so
+  S="ac-selftest-done-$$"
+  W="$TMP/wdrepo"; mkdir -p "$W" "$TMP/wd2"; git -C "$W" init -q; echo x > "$W/a.txt"
+  . "$ROOT/lib.sh"; ac_fingerprint "$W" > "$TMP/wd2/last-ok-fp"
+  tmux new-session -d -s "$S" "sleep 30"
+  STALL_MINUTES=0 WATCHDOG_INTERVAL=1 NOTIFY_DRYRUN=1 bash "$ROOT/watchdog.sh" "$S" "$TMP/wd2" "$W" >/dev/null 2>&1 &
+  WP=$!
+  sleep 3
+  tmux kill-session -t "$S" 2>/dev/null
+  sleep 2; kill "$WP" 2>/dev/null; wait "$WP" 2>/dev/null
+  check "stall message says the run looks finished when checks passed" grep -q 'Looks finished.*auto-claude stop' "$TMP/wd2/watchdog.log"
+
+  # stop also ends processes that would outlive the tmux session (e.g. a running hook/reviewer)
+  S="ac-selftest-stop-$$"
+  tmux new-session -d -s "$S" "bash -c 'nohup sleep 300 >/dev/null 2>&1 & echo \$! > $TMP/orphan.pid; wait'"
+  sleep 1
+  OUT="$(NOTIFY_DRYRUN=1 bash "$ROOT/auto-claude" stop "$S" 2>&1)"
+  check "stop ends the tmux session" bash -c '! tmux has-session -t "$1" 2>/dev/null' _ "$S"
+  check "stop ends leftover child processes" bash -c '! kill -0 "$(cat "$1")" 2>/dev/null' _ "$TMP/orphan.pid"
+  check "stop sends a notification" grep -q 'dry-run.*Stopped' <<<"$OUT"
+  check "stop is logged" grep -q 'Stopped via auto-claude stop' "$AC_HOME/state/$S/watchdog.log"
 else
   echo "  --   tmux missing, skipped"
 fi
