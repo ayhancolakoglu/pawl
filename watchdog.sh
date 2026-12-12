@@ -22,7 +22,7 @@ wlog "Watchdog started for $SESS (interval ${WATCHDOG_INTERVAL}s, stall ${STALL_
 while tmux has-session -t "$SESS" 2>/dev/null; do
   pane="$(tmux capture-pane -p -S -80 -t "$SESS" 2>/dev/null || true)"
   now="$(date +%s)"
-  hash="$(printf '%s' "$pane" | shasum | cut -d' ' -f1)"
+  hash="$(printf '%s' "$pane" | ac_sha | cut -d' ' -f1)"
   if [ "$hash" != "$last_hash" ]; then
     last_hash="$hash"; same_since="$now"; stall_sent=0; q_sent=0
   fi

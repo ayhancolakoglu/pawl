@@ -97,6 +97,10 @@ cmd_start() {
   sd="$AC_STATE_ROOT/$s"
   if tmux has-session -t "$s" 2>/dev/null; then die "session $s is already running. Use 'auto-claude attach $s' or 'auto-claude stop $s'."; fi
   mkdir -p "$sd"
+  # Freeze <repo>/.auto-claude.env for this run (the hook reads this copy, not the live file)
+  if [ -f "$repo/.auto-claude.env" ]; then cp "$repo/.auto-claude.env" "$sd/repo-env.start"; else : > "$sd/repo-env.start"; fi
+  # Claude only gets write access to notes/ (assumptions.md), not to the hook's state files
+  mkdir -p "$sd/notes"
   rm -f "$sd"/hook-blocks "$sd"/review-blocks "$sd"/last-ok-fp "$sd"/last-review-fp "$sd"/last-review-result \
         "$sd"/last-push-fp "$sd"/last-notified-fp "$sd"/watchdog.pid
   # Session base: checks and reviews cover everything since this commit ("root" = no commits yet)
@@ -115,7 +119,8 @@ cmd_start() {
   cat > "$sd/rules.md" <<EOF
 # Rules for this autonomous run (auto-claude)
 - Work autonomously. Do not ask the human questions: decide based on the project rules (CLAUDE.md, README, docs/).
-- Log every assumption/decision in $sd/assumptions.md (date, question, decision, reasoning).
+- Log every assumption/decision in $sd/notes/assumptions.md (date, question, decision, reasoning).
+- Do not edit .auto-claude.env or anything under $AC_HOME to change how your work is checked; those settings are fixed for this run.
 - After each major step, the project checks run automatically when you stop. If they fail, fix the cause.
 - Never commit secrets, credentials, private keys or .env files, and never commit data files the project marks as private. Never use "git push --force". $push_rule
 - Never print tokens, passwords or private data in output, logs or commit messages.
@@ -125,13 +130,22 @@ EOF
   {
     echo '#!/bin/bash'
     printf 'cd %q || exit 1\n' "$repo"
-    printf 'export AC_HOME=%q AC_SESSION=%q AC_REPO=%q AC_STATE_DIR=%q\n' "$AC_HOME" "$s" "$repo" "$sd"
+    printf 'export AC_HOME=%q AC_SESSION=%q AC_REPO=%q AC_STATE_DIR=%q AC_NOTES_DIR=%q\n' "$AC_HOME" "$s" "$repo" "$sd" "$sd/notes"
     if [ -n "${AC_REVIEWER:-}" ]; then printf 'export AC_REVIEWER=%q\n' "$AC_REVIEWER"; fi
     if [ -n "${AC_AUTO_PUSH:-}" ]; then printf 'export AC_AUTO_PUSH=%q\n' "$AC_AUTO_PUSH"; fi
     printf 'PERM=%q\n' "$PERMISSION_MODE"
     cat <<'EOF'
-caffeinate -i claude --settings "$AC_HOME/hook-settings.json" --permission-mode "$PERM" \
-  --add-dir "$AC_STATE_DIR" \
+# Keep the machine awake: caffeinate (macOS), systemd-inhibit (Linux, if logind is reachable), else nothing.
+KEEP_AWAKE=()
+if command -v caffeinate >/dev/null 2>&1; then
+  KEEP_AWAKE=(caffeinate -i)
+elif command -v systemd-inhibit >/dev/null 2>&1 && systemd-inhibit --what=idle:sleep --who=auto-claude --why=check true >/dev/null 2>&1; then
+  KEEP_AWAKE=(systemd-inhibit --what=idle:sleep --who=auto-claude "--why=autonomous Claude Code run")
+else
+  echo "Note: neither caffeinate nor systemd-inhibit available - the machine may go to sleep during the run."
+fi
+"${KEEP_AWAKE[@]}" claude --settings "$AC_HOME/hook-settings.json" --permission-mode "$PERM" \
+  --add-dir "$AC_NOTES_DIR" \
   --append-system-prompt "$(cat "$AC_STATE_DIR/rules.md")" \
   "$(cat "$AC_STATE_DIR/prompt.txt")"
 rc=$?
@@ -167,7 +181,7 @@ cmd_status() {
     if watchdog_pid_alive "$sd"; then echo "    Watchdog: running"; else echo "    Watchdog: OFF"; fi
     if [ -f "$sd/last-verify.log" ]; then echo "    Last check: $(grep -E '^RESULT' "$sd/last-verify.log" | tail -n 1) ($(date -r "$sd/last-verify.log" '+%Y-%m-%d %H:%M'))"; else echo "    Last check: none yet"; fi
     echo "    Hook blocks: $(cat "$sd/hook-blocks" 2>/dev/null || echo 0)/$MAX_HOOK_BLOCKS"
-    [ -f "$sd/assumptions.md" ] && echo "    Assumptions log: $sd/assumptions.md"
+    [ -f "$sd/notes/assumptions.md" ] && echo "    Assumptions log: $sd/notes/assumptions.md"
   done
   [ "$any" -eq 1 ] || echo "No auto-claude session is running."
 }
@@ -182,9 +196,17 @@ cmd_stop() {
 
 cmd_doctor() {
   local t
-  for t in tmux claude git gh uv agy codex perl shasum caffeinate osascript curl; do
+  for t in tmux claude git gh uv agy codex perl curl; do
     if command -v "$t" >/dev/null 2>&1; then echo "OK       $t"; else echo "missing  $t"; fi
   done
+  if command -v shasum >/dev/null 2>&1; then echo "OK       shasum"
+  elif command -v sha1sum >/dev/null 2>&1; then echo "OK       sha1sum (instead of shasum)"
+  else echo "missing  shasum/sha1sum"; fi
+  if command -v caffeinate >/dev/null 2>&1; then echo "OK       caffeinate"
+  elif command -v systemd-inhibit >/dev/null 2>&1; then echo "OK       systemd-inhibit (instead of caffeinate)"
+  else echo "optional caffeinate/systemd-inhibit missing (the machine may sleep during a run)"; fi
+  if command -v osascript >/dev/null 2>&1; then echo "OK       osascript"
+  else echo "optional osascript missing (no desktop notifications; ntfy still works)"; fi
   if command -v codex >/dev/null 2>&1; then
     if codex login status >/dev/null 2>&1; then echo "OK       codex logged in"; else echo "missing  codex login (run 'codex login' once)"; fi
   fi
