@@ -95,7 +95,7 @@ auto-claude stop          # stop right away (see "Stopping a run")
 
 One terminal for the whole run, built with [Ink](https://github.com/vadimdemedes/ink) (the same React-for-terminals library Claude Code uses):
 
-- **Status bar:** session, repo and branch, commits since start, the goal, and the live state of every stage: Claude (working / idle / waiting for input), checks, each reviewer's verdict, push and CI, watchdog, and the block counters against their limits.
+- **Status bar:** session, repo and branch, commits since start, the goal, and the live state of every stage: Claude (working / idle / waiting for input), checks, each reviewer's verdict, push and CI, watchdog, the block counters against their limits, and a pending `stop --after-milestone`.
 - **Tabs:** `1` the live Claude pane (from tmux), `2` the last `verify.sh` log, `3` the review (`review.md` and the end of `review.log`), `4` push/CI, `5` the watchdog log, `6` Claude's `notes/assumptions.md`.
 - **Keys:** `i` types a message for Claude (sent into its tmux pane), `a` attaches to the tmux session for full control (detach with `Ctrl+B`, `D` to come back), `s` switches sessions, `q` quits. Ended sessions can still be opened to read their logs.
 - **Read-only:** the dashboard never writes to `~/.auto-claude/state/` and does not change the hook. The only thing it changes on the session is the size of its tmux window while no terminal is attached, so Claude's screen fits the panel; it gives that back when it exits or when you attach.
