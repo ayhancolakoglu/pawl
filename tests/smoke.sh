@@ -119,6 +119,40 @@ else
   echo "  --   tmux missing, skipped"
 fi
 
+echo "[8] auto-claude init (--template, no Claude)"
+I="$TMP/initproj"
+OUT="$(bash "$ROOT/auto-claude" init "$I" "A small local CSV checker" --template 2>&1)"; RC=$?
+check "init --template exits 0" [ "$RC" -eq 0 ]
+check "creates .git" [ -d "$I/.git" ]
+check "branch is main" [ "$(git -C "$I" branch --show-current)" = "main" ]
+check "creates .gitignore" [ -f "$I/.gitignore" ]
+check ".gitignore ignores .env" grep -qx '\.env' "$I/.gitignore"
+check "creates docs/PLAN.md" [ -f "$I/docs/PLAN.md" ]
+check "plan contains the idea" grep -q 'CSV checker' "$I/docs/PLAN.md"
+check "plan has milestones M1-M4" bash -c 'for m in M1 M2 M3 M4; do grep -q -- "- \[ \] $m:" "$1" || exit 1; done' _ "$I/docs/PLAN.md"
+check "initial commit exists" bash -c 'git -C "$1" log --format=%s | grep -qx "Add initial project plan"' _ "$I"
+check "commit contains only .gitignore and docs/PLAN.md" [ "$(git -C "$I" show --name-only --format= HEAD | sort | tr '\n' ' ')" = ".gitignore docs/PLAN.md " ]
+check "prints the start command" grep -q -- '--plan docs/PLAN.md --reviewer both' <<<"$OUT"
+check "help lists init" bash -c 'bash "$1" help | grep -q "^  init <dir>"' _ "$ROOT/auto-claude"
+cp "$I/docs/PLAN.md" "$TMP/plan.bak"
+bash "$ROOT/auto-claude" init "$I" "another idea" --template >/dev/null 2>&1; RC=$?
+check "second init without --force fails" [ "$RC" -ne 0 ]
+check "second init does not overwrite docs/PLAN.md" cmp -s "$I/docs/PLAN.md" "$TMP/plan.bak"
+bash "$ROOT/auto-claude" init "$I" "rewritten idea" --template --force >/dev/null 2>&1; RC=$?
+check "--force overwrites docs/PLAN.md" bash -c '[ '"$RC"' -eq 0 ] && grep -q "rewritten idea" "$1/docs/PLAN.md"' _ "$I"
+J="$TMP/initexisting"; mkdir -p "$J"; echo "keep-me" > "$J/.gitignore"
+git -C "$J" init -q; git -C "$J" config user.email t@example.com; git -C "$J" config user.name t
+echo "other" > "$J/other.txt"
+OUT="$(bash "$ROOT/auto-claude" init "$J" --template --no-commit 2>&1)"; RC=$?
+check "existing dir without idea works with --template" [ "$RC" -eq 0 ]
+check "existing .gitignore preserved" grep -qx 'keep-me' "$J/.gitignore"
+check "--no-commit creates no commit" bash -c '! git -C "$1" rev-parse -q --verify HEAD >/dev/null' _ "$J"
+check "--no-commit leaves other.txt untracked" bash -c 'git -C "$1" status --porcelain | grep -q "?? other.txt"' _ "$J"
+bash "$ROOT/auto-claude" init "$TMP/initnoidea" </dev/null >/dev/null 2>&1; RC=$?
+check "interactive mode without idea and without terminal fails cleanly (no Claude)" [ "$RC" -ne 0 ]
+bash "$ROOT/auto-claude" init >/dev/null 2>&1; RC=$?
+check "init without directory fails" [ "$RC" -ne 0 ]
+
 echo
 echo "Result: $PASS ok, $FAILN failed"
 [ "$FAILN" -eq 0 ]

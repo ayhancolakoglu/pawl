@@ -1,4 +1,4 @@
-# Lokale Einstellungen und Laufzeitdaten - nie committen
+# Local settings and runtime data - never commit
 config.env
 state/
 *.log
