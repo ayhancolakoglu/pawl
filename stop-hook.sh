@@ -29,13 +29,17 @@ NAME="$(basename "$REPO")"
 FP="$(ac_fingerprint "$REPO")"
 
 # ---- 1) Checks (skipped if nothing changed since the last passing run) -----------------------------
+# --no-push: pushing happens only after the review (step 3), never before it.
 if [ "$FP" != "$(cat "$SDIR/last-ok-fp" 2>/dev/null || true)" ]; then
-  if ! bash "$AC_BIN_DIR/verify.sh" "$REPO" "$SESSION" >/dev/null 2>&1; then
+  if ! bash "$AC_BIN_DIR/verify.sh" "$REPO" "$SESSION" --no-push >/dev/null 2>&1; then
     BLOCKS="$(read_int "$SDIR/hook-blocks")"
     BLOCKS=$((BLOCKS + 1))
     echo "$BLOCKS" > "$SDIR/hook-blocks"
     if [ "$BLOCKS" -gt "$MAX_HOOK_BLOCKS" ]; then
-      bash "$AC_BIN_DIR/notify.sh" "auto-claude: blocker ($NAME)" "Checks still failing after $MAX_HOOK_BLOCKS attempts. Please take a look: auto-claude attach" || true
+      # Notify only once, not on every further stop
+      if [ "$BLOCKS" -eq $((MAX_HOOK_BLOCKS + 1)) ]; then
+        bash "$AC_BIN_DIR/notify.sh" "auto-claude: blocker ($NAME)" "Checks still failing after $MAX_HOOK_BLOCKS attempts. Please take a look: auto-claude attach" >/dev/null 2>&1 || true
+      fi
       exit 0
     fi
     TAIL="$(tail -n 60 "$SDIR/last-verify.log" 2>/dev/null | tail -c 6000)"
@@ -48,28 +52,70 @@ $TAIL"
 fi
 
 # ---- 2) Optional second reviewer -----------------------------------------------------------------
+# Result per repo state in last-review-result: ok | issues | failed. A failed review is NOT recorded as
+# done for this state, so the next stop tries again; it never counts as "no issues".
 REVIEW_NOTE=""
-if [ "$REVIEWER" != "none" ] && [ -n "$REVIEWER" ] && [ "$FP" != "$(cat "$SDIR/last-review-fp" 2>/dev/null || true)" ]; then
-  bash "$AC_BIN_DIR/review.sh" "$REPO" "$SESSION" >/dev/null 2>&1
-  RRC=$?
-  echo "$FP" > "$SDIR/last-review-fp"
-  if [ "$RRC" -eq 2 ]; then
-    RB="$(read_int "$SDIR/review-blocks")"
-    if [ "$RB" -lt "$MAX_REVIEW_BLOCKS" ]; then
-      echo $((RB + 1)) > "$SDIR/review-blocks"
-      emit_block "The checks passed, but the second reviewer ($REVIEWER) reported issues. Review the findings critically: fix the valid ones and briefly justify the invalid ones in assumptions.md. Review:
+REVIEW_STATE="ok"
+if [ "$REVIEWER" != "none" ] && [ -n "$REVIEWER" ]; then
+  if [ "$FP" = "$(cat "$SDIR/last-review-fp" 2>/dev/null || true)" ]; then
+    REVIEW_STATE="$(cat "$SDIR/last-review-result" 2>/dev/null || echo ok)"
+  else
+    bash "$AC_BIN_DIR/review.sh" "$REPO" "$SESSION" >/dev/null 2>&1
+    RRC=$?
+    case "$RRC" in
+      0) REVIEW_STATE="ok" ;;
+      2) REVIEW_STATE="issues" ;;
+      *) REVIEW_STATE="failed" ;;
+    esac
+    if [ "$REVIEW_STATE" != "failed" ]; then
+      echo "$FP" > "$SDIR/last-review-fp"
+      echo "$REVIEW_STATE" > "$SDIR/last-review-result"
+    fi
+    if [ "$REVIEW_STATE" = "issues" ]; then
+      RB="$(read_int "$SDIR/review-blocks")"
+      if [ "$RB" -lt "$MAX_REVIEW_BLOCKS" ]; then
+        echo $((RB + 1)) > "$SDIR/review-blocks"
+        emit_block "The checks passed, but the second reviewer ($REVIEWER) reported issues. Review the findings critically: fix the valid ones and briefly justify the invalid ones in assumptions.md. Review:
 
 $(head -c 5000 "$SDIR/review.md")"
+      fi
+    elif [ "$REVIEW_STATE" = "ok" ]; then
+      echo 0 > "$SDIR/review-blocks"
     fi
-    REVIEW_NOTE=" Reviewer reported issues (see state/$SESSION/review.md)."
-  else
-    REVIEW_NOTE=" Reviewer found no issues."
+  fi
+  case "$REVIEW_STATE" in
+    ok) REVIEW_NOTE=" Reviewer found no issues." ;;
+    issues) REVIEW_NOTE=" Reviewer reported issues (see state/$SESSION/review.md)." ;;
+    *) REVIEW_NOTE=" Reviewer FAILED - changes not reviewed (see state/$SESSION/review.log)." ;;
+  esac
+fi
+
+# ---- 3) Optional push + CI, only after checks AND review passed ----------------------------------
+if [ "$AUTO_PUSH" = "1" ]; then
+  if [ "$REVIEW_STATE" != "ok" ]; then
+    REVIEW_NOTE="$REVIEW_NOTE Not pushed (review not OK)."
+  elif [ "$FP" != "$(cat "$SDIR/last-push-fp" 2>/dev/null || true)" ]; then
+    if bash "$AC_BIN_DIR/verify.sh" "$REPO" "$SESSION" --push-only >/dev/null 2>&1; then
+      echo "$FP" > "$SDIR/last-push-fp"
+    else
+      BLOCKS="$(read_int "$SDIR/hook-blocks")"
+      BLOCKS=$((BLOCKS + 1))
+      echo "$BLOCKS" > "$SDIR/hook-blocks"
+      if [ "$BLOCKS" -le "$MAX_HOOK_BLOCKS" ]; then
+        TAIL="$(tail -n 60 "$SDIR/last-push.log" 2>/dev/null | tail -c 6000)"
+        emit_block "Checks and review passed, but the automatic push or the CI run failed (attempt $BLOCKS/$MAX_HOOK_BLOCKS). Fix the cause (do not push yourself) and then stop again. Last log lines:
+
+$TAIL"
+      fi
+      REVIEW_NOTE="$REVIEW_NOTE Push/CI FAILED (see state/$SESSION/last-push.log)."
+    fi
   fi
 fi
 
-# ---- 3) Notification (only once per repo state) ---------------------------------------------------
-if [ "$FP" != "$(cat "$SDIR/last-notified-fp" 2>/dev/null || true)" ]; then
-  echo "$FP" > "$SDIR/last-notified-fp"
-  bash "$AC_BIN_DIR/notify.sh" "auto-claude: $NAME" "Checks passed.$REVIEW_NOTE" || true
+# ---- 4) Notification (only once per repo state and outcome) ---------------------------------------
+NKEY="$FP $REVIEW_NOTE"
+if [ "$NKEY" != "$(cat "$SDIR/last-notified-fp" 2>/dev/null || true)" ]; then
+  printf '%s\n' "$NKEY" > "$SDIR/last-notified-fp"
+  bash "$AC_BIN_DIR/notify.sh" "auto-claude: $NAME" "Checks passed.$REVIEW_NOTE" >/dev/null 2>&1 || true
 fi
 exit 0

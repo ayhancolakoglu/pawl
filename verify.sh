@@ -1,6 +1,8 @@
 #!/bin/bash
-# verify.sh [repo] [session]
+# verify.sh [repo] [session] [--no-push|--push-only]
 # Hard checks for a repo. Exit 0 = passed, 1 = failed, 2 = not a Git repo.
+# --no-push: checks only, never push (used by stop-hook.sh, which pushes after the review).
+# --push-only: skip the checks, only run the AUTO_PUSH step (push + CI).
 # Detects the project type (Python/uv, Node, Rust) or uses VERIFY_CMD from .auto-claude.env or
 # ~/.auto-claude/repos/<folder>.env. Log: ~/.auto-claude/state/<session>/last-verify.log
 set -uo pipefail
@@ -8,6 +10,8 @@ set -uo pipefail
 
 REPO="${1:-$PWD}"
 SESSION="${2:-${AC_SESSION:-manual}}"
+MODE="${3:-all}"
+case "$MODE" in all|--no-push|--push-only) ;; *) echo "Unknown option: $MODE (allowed: --no-push|--push-only)"; exit 64 ;; esac
 cd "$REPO" 2>/dev/null || { echo "Directory not found: $REPO"; exit 2; }
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "Not a Git repo: $REPO"; exit 2; }
 ac_load_config
@@ -16,6 +20,7 @@ ac_load_repo_env "$REPO"
 SDIR="$AC_STATE_ROOT/$SESSION"
 mkdir -p "$SDIR"
 LOG="$SDIR/last-verify.log"
+[ "$MODE" = "--push-only" ] && LOG="$SDIR/last-push.log"
 : > "$LOG"
 
 FAIL=0
@@ -40,6 +45,11 @@ step() {
 }
 
 log "verify $(ac_now) in $REPO"
+BASE="$(ac_session_base "$SDIR")"
+RANGE="$(ac_session_log_range "$SDIR")"
+[ -n "$BASE" ] && log "Session base: $(cat "$SDIR/base-sha")"
+
+if [ "$MODE" != "--push-only" ]; then
 
 # ---- 1) Forbidden files among the changes (working tree, index, unpushed commits) ------------------
 changed_files() {
@@ -48,6 +58,14 @@ changed_files() {
   git -c core.quotepath=off ls-files --others --exclude-standard 2>/dev/null
   if git rev-parse --abbrev-ref '@{upstream}' >/dev/null 2>&1; then
     git -c core.quotepath=off diff --name-only --diff-filter=d '@{upstream}..HEAD' 2>/dev/null
+  fi
+  # Everything since the session base, including files added in a session commit and deleted later
+  # (they would still be in the pushed history).
+  if [ -n "$BASE" ]; then
+    git -c core.quotepath=off diff --name-only --diff-filter=d "$BASE" 2>/dev/null
+  fi
+  if [ -n "$RANGE" ]; then
+    git -c core.quotepath=off log --format= --name-only --diff-filter=A "$RANGE" 2>/dev/null
   fi
 }
 # Default: typical secret/credential files. Add project-specific rules via FORBIDDEN_REGEX.
@@ -98,9 +116,10 @@ else
   fi
 fi
 [ "$DETECTED" -eq 1 ] || log "Note: no project checks detected (file check only). You can set VERIFY_CMD in .auto-claude.env."
+fi # end of checks (skipped with --push-only)
 
 # ---- 3) Optional: push + CI (only if everything passed) -------------------------------------------
-if [ "$FAIL" -eq 0 ] && [ "$AUTO_PUSH" = "1" ]; then
+if [ "$FAIL" -eq 0 ] && [ "$AUTO_PUSH" = "1" ] && [ "$MODE" != "--no-push" ]; then
   BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)"
   case "$BRANCH" in
     main|master|HEAD)
