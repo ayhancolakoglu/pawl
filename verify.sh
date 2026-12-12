@@ -15,7 +15,7 @@ case "$MODE" in all|--no-push|--push-only) ;; *) echo "Unknown option: $MODE (al
 cd "$REPO" 2>/dev/null || { echo "Directory not found: $REPO"; exit 2; }
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "Not a Git repo: $REPO"; exit 2; }
 ac_load_config
-ac_load_repo_env "$REPO"
+ac_load_repo_env "$REPO" "$SESSION"
 
 SDIR="$AC_STATE_ROOT/$SESSION"
 mkdir -p "$SDIR"

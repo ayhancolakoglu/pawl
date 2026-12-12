@@ -22,7 +22,7 @@ read_int() { local v; v="$(cat "$1" 2>/dev/null || echo 0)"; case "$v" in ''|*[!
 REPO="${AC_REPO:-$(json_get cwd)}"
 [ -n "$REPO" ] && [ -d "$REPO" ] || exit 0
 ac_load_config
-ac_load_repo_env "$REPO"
+ac_load_repo_env "$REPO" "$SESSION"
 SDIR="$AC_STATE_ROOT/$SESSION"
 mkdir -p "$SDIR"
 NAME="$(basename "$REPO")"
@@ -75,7 +75,7 @@ if [ "$REVIEWER" != "none" ] && [ -n "$REVIEWER" ]; then
       RB="$(read_int "$SDIR/review-blocks")"
       if [ "$RB" -lt "$MAX_REVIEW_BLOCKS" ]; then
         echo $((RB + 1)) > "$SDIR/review-blocks"
-        emit_block "The checks passed, but the second reviewer ($REVIEWER) reported issues. Review the findings critically: fix the valid ones and briefly justify the invalid ones in assumptions.md. Review:
+        emit_block "The checks passed, but the second reviewer ($REVIEWER) reported issues. Review the findings critically: fix the valid ones and briefly justify the invalid ones in $SDIR/notes/assumptions.md. Review:
 
 $(head -c 5000 "$SDIR/review.md")"
       fi

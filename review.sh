@@ -13,7 +13,7 @@ set -uo pipefail
 REPO="${1:?Usage: review.sh <repo> [session]}"
 SESSION="${2:-${AC_SESSION:-manual}}"
 ac_load_config
-ac_load_repo_env "$REPO"
+ac_load_repo_env "$REPO" "$SESSION"
 case "$REVIEWER" in
   none|"") echo "Reviewer: none - nothing to do."; exit 0 ;;
   agy|codex|both) ;;
