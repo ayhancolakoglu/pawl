@@ -32,7 +32,8 @@ while tmux has-session -t "$SESS" 2>/dev/null; do
   idle=$((now - same_since))
 
   # 1) Automatic continuation stopped -> send a continuation prompt
-  if printf '%s' "$pane" | grep -Eiq 'Automatic continue stopped|automatic continue.*(stopped|paused)'; then
+  #    (not after "auto-claude stop --after-milestone": then Claude should stop after this milestone)
+  if [ ! -f "$SDIR/stop-requested" ] && printf '%s' "$pane" | grep -Eiq 'Automatic continue stopped|automatic continue.*(stopped|paused)'; then
     if [ $((now - last_cont)) -ge "$COOLDOWN" ]; then
       tmux send-keys -t "$SESS" -l "$CONTINUE_PROMPT"
       sleep 1

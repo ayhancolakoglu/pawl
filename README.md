@@ -69,15 +69,9 @@ auto-claude start ~/Projects/my-project --goal "All tests green and feature X do
 
 auto-claude status        # overview
 auto-claude attach        # watch live / intervene (detach: Ctrl+B, then D)
-auto-claude stop          # stop
+auto-claude stop --after-milestone   # finish + commit the current milestone, then end
+auto-claude stop          # stop right away (see "Stopping a run")
 ```
-
-### When does a run end?
-
-A run does **not** end by itself. When the goal is reached and the checks pass, Claude waits at its prompt, so the tmux session, `caffeinate` and the watchdog keep running. The watchdog checks the session every `WATCHDOG_INTERVAL` seconds and exits on its own only once the session is gone. After `STALL_MINUTES` without a screen change it notifies you once; if the checks passed for the current repo state, that message says "Looks finished" and tells you to run `auto-claude stop`.
-
-To end a run, use `auto-claude stop [name]`. It ends the watchdog, the tmux session (Claude, `caffeinate`) and any check, reviewer or push from the Stop hook that is still running, logs the stop and sends a notification. Alternatively, `attach` and leave Claude with `/exit`: the window closes after 30 s and the watchdog exits within one interval and reports "Session ended". The state folder `~/.auto-claude/state/<session>/` is kept.
-
 
 ## Starting a new project (`init`)
 
@@ -106,10 +100,51 @@ The first time it starts in a new folder, Claude Code may ask you to trust that 
 | `start <repo> [--goal "…"] [--plan file] [--push] [--reviewer agy\|codex\|both\|none] [--name n]` | Start session `ac-<folder>` |
 | `attach [name]` | Attach to the session |
 | `status` | Sessions, last check, watchdog, settings |
-| `stop [name]` | Stop the session, its watchdog and any running check/reviewer |
+| `stop [name] [--after-milestone]` | Stop right away, or after Claude has finished and committed the current milestone (see below) |
 | `test-notify` | Send a test notification |
 | `ntfy-topic` | Show the subscription topic for the ntfy app |
 | `doctor` | Check requirements |
+
+## Stopping a run
+
+A run does **not** end by itself. When the goal is reached and the checks pass, Claude waits at its prompt, so the tmux session, `caffeinate` (the machine stays awake) and the watchdog keep running until you stop the run.
+
+### Stop right away: `auto-claude stop [name]`
+
+- Ends the watchdog, then the tmux session with Claude and `caffeinate`, and also any check, reviewer (agy/codex) or push from the Stop hook that is still running. You get a "Stopped" notification, and the stop is written to `watchdog.log`.
+- Claude is interrupted wherever it is, even in the middle of a milestone. **Uncommitted changes stay in the working tree** as they are (nothing is reset, stashed or committed), and so do the commits made so far. Look at them with `git status` / `git diff` before you start again.
+- `stop` during a push can leave the push half done; `git status` and `git log origin/<branch>..` show where it stands.
+- The state folder `~/.auto-claude/state/<session>/` (logs, review, `notes/assumptions.md`) is kept. The next `start` resets its counters.
+- The name is optional when only one session runs; otherwise use the one from `auto-claude status` (e.g. `ac-my-project`).
+
+### Stop after the current milestone: `auto-claude stop [name] --after-milestone`
+
+1. auto-claude types a message into Claude's session: finish the milestone you are working on, check it off in the plan, keep the checks green, commit it, and do not start the next milestone. If Claude is busy, Claude Code queues the message until the current step is done.
+2. When Claude then wants to stop, the Stop hook runs as usual: checks, review and (with `--push`) push/CI. If they fail, Claude keeps fixing, exactly like during the run.
+3. If the checks passed but there are uncommitted changes, Claude is asked (at most twice) to commit them first.
+4. Once checks, review and push are OK, the hook ends the run itself (the same cleanup as `stop`) and notifies you: "Run finished after the milestone". If changes were still uncommitted after two requests, the message says so.
+5. If the review or the push is not OK and the hook has given up (`MAX_REVIEW_BLOCKS` / `MAX_HOOK_BLOCKS`), the run is **not** ended; you get a notification and decide yourself (`attach`, then `auto-claude stop`).
+
+`auto-claude status` shows a pending request. While it is pending, the watchdog no longer sends continuation prompts. A plain `auto-claude stop` still stops right away at any time.
+
+### Ending from inside Claude
+
+`auto-claude attach`, then `/exit` in Claude (or `Ctrl+C` twice). The window closes after 30 s, the watchdog notices within one `WATCHDOG_INTERVAL` and exits with a "Session ended" notification. A running hook is not cleaned up this way; prefer `auto-claude stop`.
+
+### Watchdog: how long it runs and what it reports
+
+The watchdog checks the session every `WATCHDOG_INTERVAL` seconds (default 120) and runs exactly as long as the tmux session exists. `auto-claude stop` ends it directly. It notifies you:
+
+| Message | When |
+|---|---|
+| "Automatic continuation had stopped - continuation prompt sent." | Claude Code showed "Automatic continue stopped"; at most every 10 min, not after `--after-milestone` |
+| "Claude is probably waiting for input/approval." | A question or permission prompt has been on screen for two intervals |
+| "Looks finished: checks passed and no change for N min. … Stop it with: auto-claude stop …" | No screen change for `STALL_MINUTES` (default 25) and the checks passed for the current repo state; includes the review result |
+| "Usage limit reached - waiting for reset" | No screen change for `STALL_MINUTES` and a usage-limit message on screen |
+| "No screen change for N min. Is Claude stuck?" | No screen change for `STALL_MINUTES` otherwise |
+| "Session ended." | The tmux session ended without `auto-claude stop` (e.g. `/exit`) |
+
+Each stall message is sent once until the screen changes again.
 
 ## Configuration
 

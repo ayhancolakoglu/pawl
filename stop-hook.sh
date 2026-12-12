@@ -90,6 +90,7 @@ $(head -c 5000 "$SDIR/review.md")"
   esac
 fi
 
+PUSH_OK=1
 # ---- 3) Optional push + CI, only after checks AND review passed ----------------------------------
 if [ "$AUTO_PUSH" = "1" ]; then
   if [ "$REVIEW_STATE" != "ok" ]; then
@@ -107,12 +108,40 @@ if [ "$AUTO_PUSH" = "1" ]; then
 
 $TAIL"
       fi
+      PUSH_OK=0
       REVIEW_NOTE="$REVIEW_NOTE Push/CI FAILED (see state/$SESSION/last-push.log)."
     fi
   fi
 fi
 
-# ---- 4) Notification (only once per repo state and outcome) ---------------------------------------
+# ---- 4) Requested stop ("auto-claude stop --after-milestone") ----------------------------------------
+# Claude was asked to finish and commit the current milestone. Once the checks passed (step 1) and the
+# review and push are OK, the run ends: a detached "auto-claude stop" ends the session a few seconds after
+# this hook has returned (detached, so it is not part of the process tree it kills).
+if [ -f "$SDIR/stop-requested" ]; then
+  if [ "$REVIEW_STATE" = "ok" ] && [ "$PUSH_OK" = "1" ]; then
+    DIRTY=""
+    if [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
+      SB="$(read_int "$SDIR/stop-commit-blocks")"
+      if [ "$SB" -lt 2 ]; then
+        echo $((SB + 1)) > "$SDIR/stop-commit-blocks"
+        emit_block "A stop was requested after the current milestone and the checks passed. Commit your finished work now (never commit secrets or private data files), do not start the next milestone, then stop."
+      fi
+      DIRTY=" Uncommitted changes were left in the working tree."
+    fi
+    rm -f "$SDIR/stop-requested" "$SDIR/stop-commit-blocks"
+    printf '%s %s\n' "$(ac_now)" "Stop after milestone: checks passed, ending the session" >> "$SDIR/watchdog.log"
+    bash "$AC_BIN_DIR/notify.sh" "auto-claude: $NAME" "Run finished after the milestone: checks passed.$REVIEW_NOTE$DIRTY Session ended." >/dev/null 2>&1 || true
+    AC_STOP_QUIET=1 AC_STOP_REASON="after milestone" nohup perl -MPOSIX -e 'POSIX::setsid(); sleep 3; exec @ARGV' \
+      bash "$AC_BIN_DIR/auto-claude" stop "$SESSION" </dev/null >/dev/null 2>&1 &
+    exit 0
+  elif [ ! -f "$SDIR/stop-notified" ]; then
+    : > "$SDIR/stop-notified"
+    bash "$AC_BIN_DIR/notify.sh" "auto-claude: $NAME" "Stop after milestone requested, but not ended:$REVIEW_NOTE Check it and run: auto-claude stop" >/dev/null 2>&1 || true
+  fi
+fi
+
+# ---- 5) Notification (only once per repo state and outcome) ---------------------------------------
 NKEY="$FP $REVIEW_NOTE"
 if [ "$NKEY" != "$(cat "$SDIR/last-notified-fp" 2>/dev/null || true)" ]; then
   printf '%s\n' "$NKEY" > "$SDIR/last-notified-fp"
