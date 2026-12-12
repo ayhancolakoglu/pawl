@@ -115,6 +115,53 @@ if command -v tmux >/dev/null 2>&1; then
   sleep 3; kill "$WP" 2>/dev/null; wait "$WP" 2>/dev/null
   check "continuation prompt arrived via send-keys" grep -q 'continue working' "$TMP/received.txt"
   check "watchdog exits after session end (log)" grep -q 'watchdog exiting' "$TMP/wd/watchdog.log"
+  # Run looks finished: checks passed for the current repo state -> the stall message says so
+  S="ac-selftest-done-$$"
+  W="$TMP/wdrepo"; mkdir -p "$W" "$TMP/wd2"; git -C "$W" init -q; echo x > "$W/a.txt"
+  . "$ROOT/lib.sh"; ac_fingerprint "$W" > "$TMP/wd2/last-ok-fp"
+  tmux new-session -d -s "$S" "sleep 30"
+  STALL_MINUTES=0 WATCHDOG_INTERVAL=1 NOTIFY_DRYRUN=1 bash "$ROOT/watchdog.sh" "$S" "$TMP/wd2" "$W" >/dev/null 2>&1 &
+  WP=$!
+  sleep 3
+  tmux kill-session -t "$S" 2>/dev/null
+  sleep 2; kill "$WP" 2>/dev/null; wait "$WP" 2>/dev/null
+  check "stall message says the run looks finished when checks passed" grep -q 'Looks finished.*auto-claude stop' "$TMP/wd2/watchdog.log"
+
+  # stop also ends processes that would outlive the tmux session (e.g. a running hook/reviewer)
+  S="ac-selftest-stop-$$"
+  tmux new-session -d -s "$S" "bash -c 'nohup sleep 300 >/dev/null 2>&1 & echo \$! > $TMP/orphan.pid; wait'"
+  sleep 1
+  OUT="$(NOTIFY_DRYRUN=1 bash "$ROOT/auto-claude" stop "$S" 2>&1)"
+  check "stop ends the tmux session" bash -c '! tmux has-session -t "$1" 2>/dev/null' _ "$S"
+  check "stop ends leftover child processes" bash -c '! kill -0 "$(cat "$1")" 2>/dev/null' _ "$TMP/orphan.pid"
+  check "stop sends a notification" grep -q 'dry-run.*Stopped' <<<"$OUT"
+  check "stop is logged" grep -q 'Stopped via auto-claude stop' "$AC_HOME/state/$S/watchdog.log"
+
+  # stop --after-milestone: Claude is asked to finish the milestone, the hook ends the run once checks pass
+  S="ac-selftest-ms-$$"
+  M="$TMP/msrepo"; mkdir -p "$M"; git -C "$M" init -q; git -C "$M" config user.email t@example.com; git -C "$M" config user.name t
+  echo "# m" > "$M/README.md"; git -C "$M" add README.md; git -C "$M" commit -qm init
+  tmux new-session -d -s "$S" "cat > $TMP/ms-received.txt"
+  sleep 1
+  OUT="$(NOTIFY_DRYRUN=1 bash "$ROOT/auto-claude" stop "$S" --after-milestone 2>&1)"
+  sleep 1
+  check "after-milestone: message sent to Claude" grep -q 'Finish the milestone you are working on' "$TMP/ms-received.txt"
+  check "after-milestone: session keeps running" tmux has-session -t "$S"
+  check "after-milestone: stop request recorded" [ -f "$AC_HOME/state/$S/stop-requested" ]
+  check "status shows the stop request" bash -c 'bash "$1" status | grep -q "Stop after milestone: requested"' _ "$ROOT/auto-claude"
+  echo dirty > "$M/new.txt"
+  MIN='{"session_id":"abc","cwd":"'"$M"'","stop_hook_active":false}'
+  OUT="$(printf '%s' "$MIN" | NOTIFY_DRYRUN=1 AC_SESSION="$S" AC_REPO="$M" bash "$ROOT/stop-hook.sh")"
+  check "after-milestone: uncommitted work -> block asking to commit" grep -q 'Commit your finished work' <<<"$OUT"
+  check "after-milestone: session not ended while work is uncommitted" tmux has-session -t "$S"
+  git -C "$M" add new.txt; git -C "$M" commit -qm milestone
+  OUT="$(printf '%s' "$MIN" | NOTIFY_DRYRUN=1 AC_SESSION="$S" AC_REPO="$M" bash "$ROOT/stop-hook.sh")"
+  check "after-milestone: clean + checks passed -> hook allows the stop" [ -z "$OUT" ]
+  for i in 1 2 3 4 5 6 7 8; do tmux has-session -t "$S" 2>/dev/null || break; sleep 1; done
+  check "after-milestone: session ended by itself" bash -c '! tmux has-session -t "$1" 2>/dev/null' _ "$S"
+  for i in 1 2 3 4 5; do grep -q "stop (after milestone)" "$AC_HOME/state/$S/watchdog.log" 2>/dev/null && break; sleep 1; done
+  check "after-milestone: end is logged" grep -q 'Stopped via auto-claude stop (after milestone)' "$AC_HOME/state/$S/watchdog.log"
+  check "after-milestone: request cleared" [ ! -f "$AC_HOME/state/$S/stop-requested" ]
 else
   echo "  --   tmux missing, skipped"
 fi
