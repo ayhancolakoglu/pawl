@@ -45,7 +45,7 @@ flowchart TD
 - macOS (tested) or Linux, `bash` ≥ 3.2, `git`, `perl` (included with macOS), `shasum` or `sha1sum`. On Linux, `systemd-inhibit` keeps the machine awake if available; without it the run still starts.
 - [Claude Code](https://code.claude.com), logged in with a subscription
 - `tmux` (`brew install tmux`)
-- Optional: `gh` (push/CI), `uv` / `npm` / `cargo` for automatic check detection, `agy` (Antigravity/Gemini), `codex` (`npm install -g @openai/codex`, or add `--prefix ~/.local` to install without sudo)
+- Optional: Node.js ≥ 20 for the dashboard (`auto-claude ui`), `gh` (push/CI), `uv` / `npm` / `cargo` for automatic check detection, `agy` (Antigravity/Gemini), `codex` (`npm install -g @openai/codex`, or add `--prefix ~/.local` to install without sudo)
 
 ## Installation
 
@@ -68,10 +68,40 @@ auto-claude start ~/Projects/my-project --plan docs/PLAN.md
 auto-claude start ~/Projects/my-project --goal "All tests green and feature X done" --reviewer both --push
 
 auto-claude status        # overview
+auto-claude ui            # dashboard: Claude live + checks, reviews, push/CI, watchdog in one terminal
 auto-claude attach        # watch live / intervene (detach: Ctrl+B, then D)
 auto-claude stop --after-milestone   # finish + commit the current milestone, then end
 auto-claude stop          # stop right away (see "Stopping a run")
 ```
+
+
+## Dashboard (`auto-claude ui`)
+
+```
+╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ✻ auto-claude ac-data-audit  ·  data-audit (feat/csv-parser)  ·  2 commits since start      │
+│ goal Fully implement the plan in docs/PLAN.md. It is only done when every item has been co…  │
+│ Claude ◐ working   Checks ✓ passed 13:21   Review agy ISSUES codex OK 13:21                   │
+│ Push ○ not yet   Watchdog ✓ on   Blocks 0/5 checks · 1/2 review                               │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+  1 Claude   2 Checks ✓  3 Review !  4 Push/CI   5 Watchdog   6 Notes
+╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ● Update(src/parser.py)                                                                      │
+│   ⎿  Added 12 lines                                                                          │
+│ ✶ Implementing M2: CSV parser… (esc to interrupt)                                            │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+ 1-6/tab switch · ↑↓ PgUp/PgDn scroll · i message Claude · a attach · s sessions · q quit
+```
+
+One terminal for the whole run, built with [Ink](https://github.com/vadimdemedes/ink) (the same React-for-terminals library Claude Code uses):
+
+- **Status bar:** session, repo and branch, commits since start, the goal, and the live state of every stage: Claude (working / idle / waiting for input), checks, each reviewer's verdict, push and CI, watchdog, and the block counters against their limits.
+- **Tabs:** `1` the live Claude pane (from tmux), `2` the last `verify.sh` log, `3` the review (`review.md` and the end of `review.log`), `4` push/CI, `5` the watchdog log, `6` Claude's `notes/assumptions.md`.
+- **Keys:** `i` types a message for Claude (sent into its tmux pane), `a` attaches to the tmux session for full control (detach with `Ctrl+B`, `D` to come back), `s` switches sessions, `q` quits. Ended sessions can still be opened to read their logs.
+- **Read-only:** the dashboard never writes to `~/.auto-claude/state/` and does not change the hook. The only thing it changes on the session is the size of its tmux window while no terminal is attached, so Claude's screen fits the panel; it gives that back when it exits or when you attach.
+- `auto-claude ui --status` prints the same status as plain text; `--once` prints one frame (both for scripts).
+
+It needs only `node` (20 or newer): the app is shipped prebuilt as one file, `tui/dist/auto-claude-ui.mjs`, so there is no `npm install` step. To change it, edit `tui/src/` and rebuild with `cd tui && npm ci && npm run build`, then commit the new `dist/` file.
 
 ## Starting a new project (`init`)
 
@@ -99,6 +129,7 @@ The first time it starts in a new folder, Claude Code may ask you to trust that 
 | `init <dir> ["idea"] [--template] [--no-commit] [--force]` | Prepare a new project and create `docs/PLAN.md` (interactive planning interview or template) |
 | `start <repo> [--goal "…"] [--plan file] [--push] [--reviewer agy\|codex\|both\|none] [--name n]` | Start session `ac-<folder>` |
 | `attach [name]` | Attach to the session |
+| `ui [name] [--tab t] [--status] [--once]` | Dashboard for a session (see below) |
 | `status` | Sessions, last check, watchdog, settings |
 | `stop [name] [--after-milestone]` | Stop right away, or after Claude has finished and committed the current milestone (see below) |
 | `test-notify` | Send a test notification |
@@ -216,6 +247,7 @@ review.sh            second reviewers (agy/codex/both)
 watchdog.sh          tmux monitoring
 notify.sh            macOS notification + ntfy
 install.sh           symlinks + initial configuration
+tui/                 dashboard (auto-claude ui): src/ in TypeScript + Ink, dist/ prebuilt bundle
 config.env.example   configuration template
 hook-settings.json.tmpl  template for the hook settings
 tests/smoke.sh       self-test (no real Claude or reviewer runs)
@@ -229,7 +261,7 @@ Runtime data (`~/.auto-claude/state/<session>/`): `last-verify.log`, `review.md`
 bash tests/smoke.sh
 ```
 
-Checks syntax, help/status, `init` (with `--template`), `verify.sh` (pass/fail, `.env.example` exception, per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`), the Stop-hook JSON including the block limit, reviewers with stubs, and the watchdog against a test tmux session.
+Checks syntax, help/status, `init` (with `--template`), `verify.sh` (pass/fail, `.env.example` exception, per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`), the Stop-hook JSON including the block limit, reviewers with stubs, the watchdog against a test tmux session, and the dashboard's status parsing (`ui --status`, `ui --once`; skipped without Node 20+).
 
 ## Uninstall
 
