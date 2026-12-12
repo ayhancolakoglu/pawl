@@ -76,5 +76,30 @@ ac_fingerprint() {
     } | shasum | cut -d' ' -f1 )
 }
 
+# Session base: the commit HEAD pointed to when "auto-claude start" ran (state/<session>/base-sha).
+# "root" means the repo had no commits yet. verify.sh and review.sh compare against it so that every
+# commit made during the session is covered, not only the last one or the uncommitted changes.
+# ac_session_base <state-dir>: prints a tree-ish to diff against, or nothing if unknown (run inside the repo).
+ac_session_base() {
+  local b
+  b="$(cat "$1/base-sha" 2>/dev/null || true)"
+  case "$b" in
+    '') return 0 ;;
+    root) git hash-object -t tree /dev/null ;;
+    *) if git cat-file -e "$b^{commit}" 2>/dev/null; then printf '%s\n' "$b"; fi ;;
+  esac
+}
+# ac_session_log_range <state-dir>: rev range of the commits made during the session, or nothing.
+ac_session_log_range() {
+  local b
+  b="$(cat "$1/base-sha" 2>/dev/null || true)"
+  git rev-parse --verify -q HEAD >/dev/null 2>&1 || return 0
+  case "$b" in
+    '') return 0 ;;
+    root) printf 'HEAD\n' ;;
+    *) if git cat-file -e "$b^{commit}" 2>/dev/null; then printf '%s..HEAD\n' "$b"; fi ;;
+  esac
+}
+
 ac_sanitize_name() { printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '-' | sed 's/--*/-/g; s/^-//; s/-$//'; }
 ac_now() { date '+%Y-%m-%d %H:%M:%S'; }

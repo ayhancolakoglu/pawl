@@ -103,12 +103,14 @@ Without touching the repo: `~/.auto-claude/repos/<folder-name>.env`, or `<repo>/
 
 ### What `verify.sh` checks
 
-1. **Forbidden files** among the changes (working tree, index, unpushed commits): by default typical secret/credential files: `.env` and `.env.*` (except `.env.example`, `.env.sample`, `.env.template`), `*.pem`, `*.key`, `id_rsa*` and `credentials.json`. Add project-specific folders or extensions via `FORBIDDEN_REGEX` (e.g. data folders, `*.csv`, `*.xlsx`); `ALLOW_REGEX` lifts a match. Both can be set per repo in `~/.auto-claude/repos/<folder-name>.env`. Only file names are reported, never contents.
+1. **Forbidden files** among the changes (working tree, index, unpushed commits, and every commit since the session started, including files that were added and deleted again): by default typical secret/credential files: `.env` and `.env.*` (except `.env.example`, `.env.sample`, `.env.template`), `*.pem`, `*.key`, `id_rsa*` and `credentials.json`. Add project-specific folders or extensions via `FORBIDDEN_REGEX` (e.g. data folders, `*.csv`, `*.xlsx`); `ALLOW_REGEX` lifts a match. Both can be set per repo in `~/.auto-claude/repos/<folder-name>.env`. Only file names are reported, never contents.
 2. **Python/uv** (`pyproject.toml`): `ruff check`, `ruff format --check`, `mypy` (if configured), `pytest` (if present)
 3. **Node** (`package.json` with a test script): `npm test`
 4. **Rust** (`Cargo.toml`): `cargo test`
 5. Or replace all of the above with `VERIFY_CMD`.
-6. Optionally, with `AUTO_PUSH=1`: `git push` (never `--force`, never on `main`/`master`) and `gh run watch` for the CI run.
+6. Optionally, with `AUTO_PUSH=1`: `git push` (never `--force`, never on `main`/`master`) and `gh run watch` for the CI run. In an auto-claude run the push happens only **after** the reviewer (if any) answered `VERDICT: OK`; run by hand, `verify.sh` pushes right after the checks (`--no-push` / `--push-only` split the two).
+
+**Session base:** `auto-claude start` stores the current `HEAD` in `state/<session>/base-sha`. `verify.sh` and `review.sh` compare against it, so every commit Claude makes during the run is checked and reviewed, not only the last one or the uncommitted changes. Without a base (e.g. `verify.sh` run by hand) they fall back to upstream/`HEAD`.
 
 Log: `~/.auto-claude/state/<session>/last-verify.log`.
 
@@ -116,7 +118,8 @@ Log: `~/.auto-claude/state/<session>/last-verify.log`.
 
 `REVIEWER=agy|codex|both` (or `--reviewer`). After a passing check, the reviewer receives the Git diff, replies briefly in English and ends with `VERDICT: OK` or `VERDICT: ISSUES`. On `ISSUES`, Claude gets the findings back (at most `MAX_REVIEW_BLOCKS` times). Result: `state/<session>/review.md`.
 
-- `both` = `agy` first, then `codex`. If `codex` is not installed or not logged in, it is **skipped** (noted in the log/review). Run `codex login` once.
+- `both` = `agy` first, then `codex`. If one of them is not installed or not logged in, it is **skipped** (noted in the log/review) as long as the other one gave a verdict. Run `codex login` once.
+- A reviewer that fails (timeout, error, empty answer, or no `VERDICT:` line) never counts as "no issues": `review.sh` exits with 3, the notification says "Reviewer FAILED - changes not reviewed", the next stop tries again, and `AUTO_PUSH` does not push. The last `VERDICT:` line in the answer counts.
 - Reviewers run in an **empty temp folder** (no access to the repo, `agy --mode plan`, `codex exec --sandbox read-only`) and only see the diff; files matching the same forbidden-file rules as `verify.sh` (defaults plus per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`) are filtered out.
 
 ## Push notifications (ntfy)
