@@ -72,6 +72,12 @@ auto-claude attach        # watch live / intervene (detach: Ctrl+B, then D)
 auto-claude stop          # stop
 ```
 
+### When does a run end?
+
+A run does **not** end by itself. When the goal is reached and the checks pass, Claude waits at its prompt, so the tmux session, `caffeinate` and the watchdog keep running. The watchdog checks the session every `WATCHDOG_INTERVAL` seconds and exits on its own only once the session is gone. After `STALL_MINUTES` without a screen change it notifies you once; if the checks passed for the current repo state, that message says "Looks finished" and tells you to run `auto-claude stop`.
+
+To end a run, use `auto-claude stop [name]`. It ends the watchdog, the tmux session (Claude, `caffeinate`) and any check, reviewer or push from the Stop hook that is still running, logs the stop and sends a notification. Alternatively, `attach` and leave Claude with `/exit`: the window closes after 30 s and the watchdog exits within one interval and reports "Session ended". The state folder `~/.auto-claude/state/<session>/` is kept.
+
 
 ## Starting a new project (`init`)
 
@@ -100,7 +106,7 @@ The first time it starts in a new folder, Claude Code may ask you to trust that 
 | `start <repo> [--goal "…"] [--plan file] [--push] [--reviewer agy\|codex\|both\|none] [--name n]` | Start session `ac-<folder>` |
 | `attach [name]` | Attach to the session |
 | `status` | Sessions, last check, watchdog, settings |
-| `stop [name]` | Stop the session and its watchdog |
+| `stop [name]` | Stop the session, its watchdog and any running check/reviewer |
 | `test-notify` | Send a test notification |
 | `ntfy-topic` | Show the subscription topic for the ntfy app |
 | `doctor` | Check requirements |
@@ -160,7 +166,7 @@ The topic is effectively a password: keep it long and random, and don't share it
 - `auto` mode removes many permission prompts from Claude. Only use auto-claude in repos and folders where you are comfortable with that.
 - Claude gets extra write access only to `state/<session>/notes/` (for `assumptions.md`), not to the hook's counters and fingerprints. The checks themselves (tests, `package.json` scripts, `pyproject.toml`) live in the repo, so review what Claude changed there before you trust a green run.
 - Reviewers send the (filtered) diff to OpenAI or Google. For client projects, check beforehand whether this is contractually allowed (e.g. a data processing agreement).
-- The watchdog only touches its own tmux session; `stop` only ends `ac-*` sessions and their watchdog.
+- The watchdog only touches its own tmux session; `stop` only ends `ac-*` sessions, their watchdog and the processes started inside that session.
 - Tokens/secrets are never logged; `config.env` has permissions 600 and is listed in `.gitignore`.
 - The watchdog detects the "Automatic continue stopped" message from the on-screen text; if Claude Code changes this wording, the pattern in `watchdog.sh` has to be updated.
 
