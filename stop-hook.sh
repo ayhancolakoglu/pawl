@@ -1,13 +1,13 @@
 #!/bin/bash
-# stop-hook.sh - wird vom Claude-Code-Stop-Hook aufgerufen (nur in auto-claude-Läufen, siehe hook-settings.json).
-# Liest Hook-JSON von stdin. Bei roter Prüfung: {"decision":"block","reason":"..."} auf stdout, damit Claude
-# weiterarbeitet. Stdout darf NUR dieses JSON enthalten.
+# stop-hook.sh - called by the Claude Code Stop hook (only in auto-claude runs, see hook-settings.json).
+# Reads the hook JSON from stdin. If the checks fail: prints {"decision":"block","reason":"..."} on stdout
+# so Claude keeps working. Stdout must contain ONLY this JSON.
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
 INPUT="$(cat)"
 SESSION="${AC_SESSION:-}"
-# Läuft Claude nicht über auto-claude (keine AC_SESSION), tut der Hook nichts.
+# If Claude was not started via auto-claude (no AC_SESSION), the hook does nothing.
 [ -n "$SESSION" ] || exit 0
 
 json_get() {
@@ -28,18 +28,18 @@ mkdir -p "$SDIR"
 NAME="$(basename "$REPO")"
 FP="$(ac_fingerprint "$REPO")"
 
-# ---- 1) Prüfung (übersprungen, wenn sich seit dem letzten grünen Lauf nichts geändert hat) -------------
+# ---- 1) Checks (skipped if nothing changed since the last passing run) -----------------------------
 if [ "$FP" != "$(cat "$SDIR/last-ok-fp" 2>/dev/null || true)" ]; then
   if ! bash "$AC_BIN_DIR/verify.sh" "$REPO" "$SESSION" >/dev/null 2>&1; then
     BLOCKS="$(read_int "$SDIR/hook-blocks")"
     BLOCKS=$((BLOCKS + 1))
     echo "$BLOCKS" > "$SDIR/hook-blocks"
     if [ "$BLOCKS" -gt "$MAX_HOOK_BLOCKS" ]; then
-      bash "$AC_BIN_DIR/notify.sh" "auto-claude: Blocker ($NAME)" "Prüfung schlägt nach $MAX_HOOK_BLOCKS Versuchen weiter fehl. Bitte ansehen: auto-claude attach" || true
+      bash "$AC_BIN_DIR/notify.sh" "auto-claude: blocker ($NAME)" "Checks still failing after $MAX_HOOK_BLOCKS attempts. Please take a look: auto-claude attach" || true
       exit 0
     fi
     TAIL="$(tail -n 60 "$SDIR/last-verify.log" 2>/dev/null | tail -c 6000)"
-    emit_block "Die automatische Prüfung (verify.sh) ist fehlgeschlagen (Versuch $BLOCKS/$MAX_HOOK_BLOCKS). Behebe die Fehler und beende dann erneut. Letzte Log-Zeilen:
+    emit_block "The automatic checks (verify.sh) failed (attempt $BLOCKS/$MAX_HOOK_BLOCKS). Fix the errors and then stop again. Last log lines:
 
 $TAIL"
   fi
@@ -47,7 +47,7 @@ $TAIL"
   echo 0 > "$SDIR/hook-blocks"
 fi
 
-# ---- 2) Optionaler Zweit-Reviewer ----------------------------------------------------------------
+# ---- 2) Optional second reviewer -----------------------------------------------------------------
 REVIEW_NOTE=""
 if [ "$REVIEWER" != "none" ] && [ -n "$REVIEWER" ] && [ "$FP" != "$(cat "$SDIR/last-review-fp" 2>/dev/null || true)" ]; then
   bash "$AC_BIN_DIR/review.sh" "$REPO" "$SESSION" >/dev/null 2>&1
@@ -57,19 +57,19 @@ if [ "$REVIEWER" != "none" ] && [ -n "$REVIEWER" ] && [ "$FP" != "$(cat "$SDIR/l
     RB="$(read_int "$SDIR/review-blocks")"
     if [ "$RB" -lt "$MAX_REVIEW_BLOCKS" ]; then
       echo $((RB + 1)) > "$SDIR/review-blocks"
-      emit_block "Die Prüfung ist grün, aber der Zweit-Reviewer ($REVIEWER) hat Probleme gemeldet. Prüfe die Funde kritisch: behebe berechtigte, begründe unberechtigte kurz in assumptions.md. Review:
+      emit_block "The checks passed, but the second reviewer ($REVIEWER) reported issues. Review the findings critically: fix the valid ones and briefly justify the invalid ones in assumptions.md. Review:
 
 $(head -c 5000 "$SDIR/review.md")"
     fi
-    REVIEW_NOTE=" Reviewer meldet Funde (siehe state/$SESSION/review.md)."
+    REVIEW_NOTE=" Reviewer reported issues (see state/$SESSION/review.md)."
   else
-    REVIEW_NOTE=" Reviewer ohne Beanstandung."
+    REVIEW_NOTE=" Reviewer found no issues."
   fi
 fi
 
-# ---- 3) Meldung (nur einmal pro Repo-Stand) ------------------------------------------------------
+# ---- 3) Notification (only once per repo state) ---------------------------------------------------
 if [ "$FP" != "$(cat "$SDIR/last-notified-fp" 2>/dev/null || true)" ]; then
   echo "$FP" > "$SDIR/last-notified-fp"
-  bash "$AC_BIN_DIR/notify.sh" "auto-claude: $NAME" "Prüfung grün.$REVIEW_NOTE" || true
+  bash "$AC_BIN_DIR/notify.sh" "auto-claude: $NAME" "Checks passed.$REVIEW_NOTE" || true
 fi
 exit 0

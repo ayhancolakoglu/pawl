@@ -84,7 +84,7 @@ Without touching the repo: `~/.auto-claude/repos/<folder-name>.env`, or `<repo>/
 
 ### What `verify.sh` checks
 
-1. **Forbidden files** among the changes (working tree, index, unpushed commits): by default `eingang/`, `testdaten/`, `ausgabe/`, `*.xlsx`, `*.xls`, `*.csv`, `.env*`. Exceptions: `tests/fixtures/golden/` and `.env.example`. Configurable via `FORBIDDEN_REGEX` / `ALLOW_REGEX`. Only file names are reported, never contents.
+1. **Forbidden files** among the changes (working tree, index, unpushed commits): by default typical secret/credential files: `.env` and `.env.*` (except `.env.example`, `.env.sample`, `.env.template`), `*.pem`, `*.key`, `id_rsa*` and `credentials.json`. Add project-specific folders or extensions via `FORBIDDEN_REGEX` (e.g. data folders, `*.csv`, `*.xlsx`); `ALLOW_REGEX` lifts a match. Both can be set per repo in `~/.auto-claude/repos/<folder-name>.env`. Only file names are reported, never contents.
 2. **Python/uv** (`pyproject.toml`): `ruff check`, `ruff format --check`, `mypy` (if configured), `pytest` (if present)
 3. **Node** (`package.json` with a test script): `npm test`
 4. **Rust** (`Cargo.toml`): `cargo test`
@@ -95,17 +95,17 @@ Log: `~/.auto-claude/state/<session>/last-verify.log`.
 
 ## Reviewers (optional)
 
-`REVIEWER=agy|codex|both` (or `--reviewer`). After a passing check, the reviewer receives the Git diff, replies briefly in German and ends with `VERDICT: OK` or `VERDICT: ISSUES`. On `ISSUES`, Claude gets the findings back (at most `MAX_REVIEW_BLOCKS` times). Result: `state/<session>/review.md`.
+`REVIEWER=agy|codex|both` (or `--reviewer`). After a passing check, the reviewer receives the Git diff, replies briefly in English and ends with `VERDICT: OK` or `VERDICT: ISSUES`. On `ISSUES`, Claude gets the findings back (at most `MAX_REVIEW_BLOCKS` times). Result: `state/<session>/review.md`.
 
 - `both` = `agy` first, then `codex`. If `codex` is not installed or not logged in, it is **skipped** (noted in the log/review). Run `codex login` once.
-- Reviewers run in an **empty temp folder** (no access to the repo, `agy --mode plan`, `codex exec --sandbox read-only`) and only see the diff; `eingang/`, `*.csv`, `*.xlsx` and `.env*` are filtered out.
+- Reviewers run in an **empty temp folder** (no access to the repo, `agy --mode plan`, `codex exec --sandbox read-only`) and only see the diff; files matching the same forbidden-file rules as `verify.sh` (defaults plus per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`) are filtered out.
 
 ## Push notifications (ntfy)
 
 1. Install the ntfy app (Android/iOS) and subscribe to the topic shown by `auto-claude ntfy-topic` (server ntfy.sh).
 2. Run `auto-claude test-notify`.
 
-The topic is effectively a password: keep it long and random, and don't share it. Only short status messages are sent (e.g. "Prüfung grün" = check passed, "Blocker"), never code or data.
+The topic is effectively a password: keep it long and random, and don't share it. Only short status messages are sent (e.g. "Checks passed", "blocker"), never code or data.
 
 ## Security & privacy
 
@@ -139,7 +139,7 @@ Runtime data (`~/.auto-claude/state/<session>/`): `last-verify.log`, `review.md`
 bash tests/smoke.sh
 ```
 
-Checks syntax, help/status, `verify.sh` (pass/fail/golden exception), the Stop-hook JSON including the block limit, reviewers with stubs, and the watchdog against a test tmux session.
+Checks syntax, help/status, `verify.sh` (pass/fail, `.env.example` exception, per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`), the Stop-hook JSON including the block limit, reviewers with stubs, and the watchdog against a test tmux session.
 
 ## Uninstall
 

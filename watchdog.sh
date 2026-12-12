@@ -1,23 +1,23 @@
 #!/bin/bash
 # watchdog.sh <tmux-session> <state-dir>
-# Läuft im Hintergrund, solange die tmux-Session existiert:
-#  - "Automatic continue stopped" -> schickt einen Fortsetzungs-Prompt (setzt Claudes 3er-Zähler zurück)
-#  - Bildschirm unverändert >= STALL_MINUTES oder offene Rückfrage -> Meldung per notify.sh
-# Fasst ausschließlich die übergebene tmux-Session an.
+# Runs in the background as long as the tmux session exists:
+#  - "Automatic continue stopped" -> sends a continuation prompt (resets Claude's counter of 3)
+#  - screen unchanged for >= STALL_MINUTES, or an open prompt -> notification via notify.sh
+# Only touches the tmux session it was given.
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 ac_load_config
 
-SESS="${1:?Aufruf: watchdog.sh <tmux-session> <state-dir>}"
+SESS="${1:?Usage: watchdog.sh <tmux-session> <state-dir>}"
 SDIR="${2:-$AC_STATE_ROOT/$SESS}"
 mkdir -p "$SDIR"
-CONTINUE_PROMPT="${CONTINUE_PROMPT:-Bitte mach mit der Aufgabe weiter (siehe /goal) und halte dich an die Projektregeln.}"
+CONTINUE_PROMPT="${CONTINUE_PROMPT:-Please continue working on the task (see /goal) and follow the project rules.}"
 COOLDOWN=600
 
 last_hash=""; same_since="$(date +%s)"; stall_sent=0; q_sent=0; last_cont=0
 notify() { bash "$AC_BIN_DIR/notify.sh" "$1" "$2" || true; }
 wlog() { printf '%s %s\n' "$(ac_now)" "$*" >> "$SDIR/watchdog.log"; }
-wlog "Watchdog gestartet für $SESS (Intervall ${WATCHDOG_INTERVAL}s, Stall ${STALL_MINUTES} Min)"
+wlog "Watchdog started for $SESS (interval ${WATCHDOG_INTERVAL}s, stall ${STALL_MINUTES} min)"
 
 while tmux has-session -t "$SESS" 2>/dev/null; do
   pane="$(tmux capture-pane -p -S -80 -t "$SESS" 2>/dev/null || true)"
@@ -28,39 +28,39 @@ while tmux has-session -t "$SESS" 2>/dev/null; do
   fi
   idle=$((now - same_since))
 
-  # 1) Automatische Fortsetzung gestoppt -> Fortsetzungs-Prompt senden
+  # 1) Automatic continuation stopped -> send a continuation prompt
   if printf '%s' "$pane" | grep -Eiq 'Automatic continue stopped|automatic continue.*(stopped|paused)'; then
     if [ $((now - last_cont)) -ge "$COOLDOWN" ]; then
       tmux send-keys -t "$SESS" -l "$CONTINUE_PROMPT"
       sleep 1
       tmux send-keys -t "$SESS" Enter
       last_cont="$now"
-      wlog "Fortsetzungs-Prompt gesendet"
-      notify "auto-claude: $SESS" "Automatisches Weiterlaufen war gestoppt - Fortsetzungs-Prompt gesendet."
+      wlog "Continuation prompt sent"
+      notify "auto-claude: $SESS" "Automatic continuation had stopped - continuation prompt sent."
     fi
   fi
 
-  # 2) Offene Rückfrage (Bildschirm >= 2 Intervalle unverändert)
+  # 2) Open prompt (screen unchanged for >= 2 intervals)
   if [ "$q_sent" -eq 0 ] && [ "$idle" -ge $((WATCHDOG_INTERVAL * 2)) ] \
      && printf '%s' "$pane" | tail -n 15 | grep -Eiq 'Do you want to|\(y/n\)|\[Y/n\]|Enter to confirm|Esc to cancel'; then
     q_sent=1
-    wlog "Offene Rückfrage erkannt"
-    notify "auto-claude: $SESS" "Claude wartet vermutlich auf eine Eingabe/Freigabe. Bitte ansehen: auto-claude attach"
+    wlog "Open prompt detected"
+    notify "auto-claude: $SESS" "Claude is probably waiting for input/approval. Please take a look: auto-claude attach"
   fi
 
-  # 3) Lange Inaktivität
+  # 3) Long inactivity
   if [ "$stall_sent" -eq 0 ] && [ "$idle" -ge $((STALL_MINUTES * 60)) ]; then
     stall_sent=1
     if printf '%s' "$pane" | grep -Eiq 'limit.*reset|resets? (at|in)|usage limit'; then
-      msg="Limit erreicht - wartet auf Reset (seit $((idle / 60)) Min ohne Änderung)."
+      msg="Usage limit reached - waiting for reset (no change for $((idle / 60)) min)."
     else
-      msg="Keine Bildschirmänderung seit $((idle / 60)) Min. Hängt Claude?"
+      msg="No screen change for $((idle / 60)) min. Is Claude stuck?"
     fi
     wlog "$msg"
     notify "auto-claude: $SESS" "$msg"
   fi
   sleep "$WATCHDOG_INTERVAL"
 done
-wlog "tmux-Session beendet - Watchdog endet"
-notify "auto-claude: $SESS" "Session beendet."
+wlog "tmux session ended - watchdog exiting"
+notify "auto-claude: $SESS" "Session ended."
 exit 0
