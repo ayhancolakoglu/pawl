@@ -32,6 +32,7 @@ Commands:
         Starts a tmux session (ac-<folder>) with Claude Code, the Stop hook (verify.sh) and the watchdog.
         At least --goal or --plan is required.
   attach [name]     Attach to the running session (detach: Ctrl+B, then D)
+  ui [name]         Dashboard in one terminal: live Claude pane, checks, reviews, push/CI, watchdog (needs Node 20+)
   status            Running sessions, last check, watchdog, settings
   stop [name]       Stop the session and its watchdog
   test-notify       Send a test notification (macOS notification + ntfy if a topic is set)
@@ -168,7 +169,22 @@ EOF
   echo "  Stop:      auto-claude stop $s"
 }
 
-cmd_attach() { need tmux "brew install tmux"; local s; s="$(pick_session "${1:-}")"; exec tmux attach -t "$s"; }
+cmd_attach() {
+  need tmux "brew install tmux"
+  local s; s="$(pick_session "${1:-}")"
+  # "auto-claude ui" may have fitted the window to its panel; let tmux size it for this terminal again
+  tmux set-option -w -u -t "$s" window-size 2>/dev/null || true
+  exec tmux attach -t "$s"
+}
+
+cmd_ui() {
+  need node "The dashboard needs Node.js 20 or newer (https://nodejs.org or: brew install node)."
+  local major
+  major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+  [ "$major" -ge 20 ] 2>/dev/null || die "the dashboard needs Node.js 20 or newer (found $(node --version 2>/dev/null))."
+  [ -f "$HERE/tui/dist/auto-claude-ui.mjs" ] || die "tui/dist/auto-claude-ui.mjs is missing. Run install.sh again or 'git pull' in your auto-claude clone."
+  AC_HOME="$AC_HOME" AC_LIB="$HERE/lib.sh" exec node "$HERE/tui/dist/auto-claude-ui.mjs" "$@"
+}
 
 cmd_status() {
   echo "Settings: Reviewer=$REVIEWER  Auto-push=$AUTO_PUSH  Mode=$PERMISSION_MODE  ntfy=$([ -n "$NTFY_TOPIC" ] && echo on || echo off)"
@@ -205,6 +221,9 @@ cmd_doctor() {
   if command -v caffeinate >/dev/null 2>&1; then echo "OK       caffeinate"
   elif command -v systemd-inhibit >/dev/null 2>&1; then echo "OK       systemd-inhibit (instead of caffeinate)"
   else echo "optional caffeinate/systemd-inhibit missing (the machine may sleep during a run)"; fi
+  if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 20 ] 2>/dev/null; then
+    echo "OK       node $(node --version) (for auto-claude ui)"
+  else echo "optional node 20+ missing (only needed for auto-claude ui)"; fi
   if command -v osascript >/dev/null 2>&1; then echo "OK       osascript"
   else echo "optional osascript missing (no desktop notifications; ntfy still works)"; fi
   if command -v codex >/dev/null 2>&1; then
@@ -396,6 +415,7 @@ case "${1:-help}" in
   init) shift; cmd_init "$@" ;;
   start) shift; cmd_start "$@" ;;
   attach) shift; cmd_attach "$@" ;;
+  ui) shift; cmd_ui "$@" ;;
   status) cmd_status ;;
   stop) shift; cmd_stop "$@" ;;
   test-notify) bash "$HERE/notify.sh" "auto-claude test" "If you can read this, notifications work." && echo "Test notification sent (macOS$([ -n "$NTFY_TOPIC" ] && echo ' + ntfy'))." ;;

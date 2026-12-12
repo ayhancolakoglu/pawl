@@ -241,6 +241,35 @@ if command -v tmux >/dev/null 2>&1; then
 else
   echo "  --   tmux missing, skipped"
 fi
+echo "[11] auto-claude ui (dashboard, read-only status parsing)"
+if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; then
+  check "ui --help" bash -c 'bash "$1" ui --help | grep -q "Keys:"' _ "$ROOT/auto-claude"
+  U="$AC_HOME/state/ac-uitest"; mkdir -p "$U/notes"
+  echo root > "$U/base-sha"; printf '/goal Build the CSV importer\n' > "$U/prompt.txt"
+  printf '#!/bin/bash\ncd /nonexistent || exit 1\nexport AC_REVIEWER=both\nexport AC_AUTO_PUSH=1\n' > "$U/launch.sh"
+  printf 'verify x\nOK  custom\nRESULT: PASSED\n' > "$U/last-verify.log"
+  printf '## agy (Gemini)\nsrc/a.py:3 bug\nVERDICT: ISSUES\n## codex (ChatGPT)\nfine\nVERDICT: OK\n' > "$U/review.md"
+  printf 'OK  push\n== ci: gh run watch 1\nOK  ci\nRESULT: PASSED\n' > "$U/last-push.log"
+  echo 1 > "$U/review-blocks"; echo 2 > "$U/hook-blocks"
+  OUT="$(bash "$ROOT/auto-claude" ui --status ac-uitest 2>&1)"
+  check "ui --status: checks passed" grep -q '^checks: *passed' <<<"$OUT"
+  check "ui --status: reviewer verdicts per reviewer" grep -q '^review: *issues agy (Gemini)=ISSUES codex (ChatGPT)=OK' <<<"$OUT"
+  check "ui --status: push + CI from last-push.log" grep -q '^push: *pushed ci=ok' <<<"$OUT"
+  check "ui --status: block counters" grep -q '^blocks: *2/5 checks, 1/2 review' <<<"$OUT"
+  printf '## agy (Gemini)\nReviewer failed (exit 142) - see review.log\n\nRESULT: no usable review\n' > "$U/review.md"
+  printf 'FAIL custom (exit 1)\nRESULT: FAILED (custom)\n' > "$U/last-verify.log"
+  OUT="$(bash "$ROOT/auto-claude" ui --status ac-uitest 2>&1)"
+  check "ui --status: failed reviewer is not shown as OK" grep -q '^review: *failed' <<<"$OUT"
+  check "ui --status: failed checks with step names" grep -q '^checks: *failed (custom)' <<<"$OUT"
+  OUT="$(bash "$ROOT/auto-claude" ui ac-uitest --once --cols 100 --rows 24 --tab checks 2>&1)"
+  check "ui --once renders status bar and tabs" bash -c 'grep -q "auto-claude" <<<"$1" && grep -q "Build the CSV importer" <<<"$1" && grep -q "Watchdog" <<<"$1" && grep -q "RESULT: FAILED" <<<"$1"' _ "$OUT"
+  check "ui does not write into the state dir" bash -c '[ -z "$(find "$1" -newer "$1/hook-blocks" -type f ! -name review.md ! -name last-verify.log)" ]' _ "$U"
+  bash "$ROOT/auto-claude" ui --status ac-doesnotexist >/dev/null 2>&1
+  check "ui --status on an unknown session still answers (no crash)" [ $? -eq 0 ]
+  rm -rf "$U"
+else
+  echo "  --   node 20+ missing, skipped"
+fi
 check "doctor accepts sha1sum/systemd-inhibit alternatives" bash -c 'bash "$1" doctor | grep -Eq "^OK +(shasum|sha1sum)"' _ "$ROOT/auto-claude"
 
 echo
