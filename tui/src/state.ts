@@ -303,6 +303,7 @@ export interface Status {
 	reviewBlocks: number;
 	watchdog: boolean;
 	watchdogLast?: string;
+	stopRequested: boolean; // auto-claude stop --after-milestone is pending
 }
 
 export function readStatus(meta: SessionMeta, alive: boolean): Status {
@@ -321,6 +322,7 @@ export function readStatus(meta: SessionMeta, alive: boolean): Status {
 		reviewBlocks: readInt(join(sd, 'review-blocks')),
 		watchdog: watchdogAlive(sd),
 		watchdogLast: wdLines[wdLines.length - 1] || undefined,
+		stopRequested: existsSync(join(sd, 'stop-requested')),
 	};
 }
 
