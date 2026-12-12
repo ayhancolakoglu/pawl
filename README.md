@@ -48,12 +48,31 @@ auto-claude attach        # watch live / intervene (detach: Ctrl+B, then D)
 auto-claude stop          # stop
 ```
 
+
+## Starting a new project (`init`)
+
+```bash
+auto-claude init ~/Projects/my-project "Short description of the idea"
+```
+
+`init` creates the folder (and `docs/`), runs `git init -b main` if it is not a Git repo yet, and adds a neutral `.gitignore` (never overwriting an existing one). Then it starts a short **interactive planning session with Claude Code** in that folder: Claude asks 3-5 concrete questions (users and workflow, tech stack, must-haves vs. out of scope, UI vs. CLI, checks/tests), waits for your answers and writes `docs/PLAN.md` with autonomous execution instructions, goals, tech stack, checkable milestones `M1`-`M4` with acceptance criteria, verification commands and out-of-scope items. Review and approve the plan, then leave Claude with `/exit`.
+
+- If you don't pass an idea, `init` asks for one in the terminal.
+- `--template`: skip Claude and write an offline `docs/PLAN.md` template with `M1`-`M4` placeholders instead.
+- `--no-commit`: do not create the initial commit.
+- `--force`: overwrite an existing `docs/PLAN.md` (without it, `init` stops with a message and changes nothing).
+- If `docs/PLAN.md` exists afterwards, `init` stages **only** `.gitignore` (if untracked) and `docs/PLAN.md` and commits them as `Add initial project plan`. Other files are never staged.
+- At the end it prints the command to start the autonomous run.
+
+This planning session is a normal interactive Claude Code session without the Stop hook.
+
 The first time it starts in a new folder, Claude Code may ask you to trust that folder. Confirm once (`attach`). The watchdog notifies you if Claude is waiting for input.
 
 ## Commands
 
 | Command | Effect |
 |---|---|
+| `init <dir> ["idea"] [--template] [--no-commit] [--force]` | Prepare a new project and create `docs/PLAN.md` (interactive planning interview or template) |
 | `start <repo> [--goal "…"] [--plan file] [--push] [--reviewer agy\|codex\|both\|none] [--name n]` | Start session `ac-<folder>` |
 | `attach [name]` | Attach to the session |
 | `status` | Sessions, last check, watchdog, settings |
@@ -118,7 +137,7 @@ The topic is effectively a password: keep it long and random, and don't share it
 ## Files
 
 ```
-auto-claude          CLI (start/attach/status/stop/…)
+auto-claude          CLI (init/start/attach/status/stop/…)
 lib.sh               shared functions, config loader
 verify.sh            checks (+ optional push/CI)
 stop-hook.sh         Claude Stop hook (JSON block on failure)
@@ -139,7 +158,7 @@ Runtime data (`~/.auto-claude/state/<session>/`): `last-verify.log`, `review.md`
 bash tests/smoke.sh
 ```
 
-Checks syntax, help/status, `verify.sh` (pass/fail, `.env.example` exception, per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`), the Stop-hook JSON including the block limit, reviewers with stubs, and the watchdog against a test tmux session.
+Checks syntax, help/status, `init` (with `--template`), `verify.sh` (pass/fail, `.env.example` exception, per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`), the Stop-hook JSON including the block limit, reviewers with stubs, and the watchdog against a test tmux session.
 
 ## Uninstall
 
