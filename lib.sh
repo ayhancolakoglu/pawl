@@ -1,16 +1,16 @@
 #!/bin/bash
-# lib.sh - gemeinsame Hilfsfunktionen für auto-claude (wird per "source" geladen).
-# Bash-3.2-kompatibel (macOS-Standard-Bash).
+# lib.sh - shared helper functions for auto-claude (loaded via "source").
+# Compatible with Bash 3.2 (the default Bash on macOS).
 
 AC_HOME="${AC_HOME:-$HOME/.auto-claude}"
 AC_STATE_ROOT="$AC_HOME/state"
-# Ordner dieser Skripte (für Aufrufe zwischen den Skripten)
+# Directory of these scripts (used for calls between scripts)
 AC_BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Werkzeuge liegen je nach Installation hier (tmux/gh über Homebrew, claude/codex/uv in ~/.local/bin).
+# Tools may live in any of these locations (tmux/gh via Homebrew, claude/codex/uv in ~/.local/bin).
 export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin"
 
-# Lädt config.env und wendet Überschreibungen aus Umgebungsvariablen (AC_REVIEWER, AC_AUTO_PUSH) an.
+# Loads config.env and applies overrides from environment variables (AC_REVIEWER, AC_AUTO_PUSH).
 ac_load_config() {
   if [ -f "$AC_HOME/config.env" ]; then
     # shellcheck disable=SC1091
@@ -31,16 +31,16 @@ ac_load_config() {
   ac_apply_env_overrides
 }
 
-# Werte, die auto-claude start per Umgebung setzt, gewinnen immer.
+# Values set by "auto-claude start" via the environment always win.
 ac_apply_env_overrides() {
   if [ -n "${AC_REVIEWER:-}" ]; then REVIEWER="$AC_REVIEWER"; fi
   if [ -n "${AC_AUTO_PUSH:-}" ]; then AUTO_PUSH="$AC_AUTO_PUSH"; fi
 }
 
-# Liest optionale Repo-Einstellungen. Es wird NICHT gesourct, sondern nur eine Whitelist
-# an KEY=VALUE-Zeilen gelesen. Quellen (spätere gewinnen):
+# Reads optional per-repo settings. The files are NOT sourced; only a whitelist
+# of KEY=VALUE lines is read. Sources (later ones win):
 #   1. <repo>/.auto-claude.env
-#   2. ~/.auto-claude/repos/<ordnername>.env   (außerhalb des Repos, nichts im Kundenrepo nötig)
+#   2. ~/.auto-claude/repos/<folder-name>.env   (outside the repo, nothing needed inside it)
 ac_load_repo_env() {
   local repo="$1" base file line key val
   base="$(basename "$repo")"
@@ -61,13 +61,13 @@ ac_load_repo_env() {
   ac_apply_env_overrides
 }
 
-# Führt einen Befehl mit Zeitlimit aus (macOS hat kein "timeout"). Aufruf: ac_run_timeout 60 cmd args...
+# Runs a command with a time limit (macOS has no "timeout"). Usage: ac_run_timeout 60 cmd args...
 ac_run_timeout() {
   local secs="$1"; shift
-  perl -e 'alarm shift @ARGV; exec @ARGV or die "exec fehlgeschlagen: $!\n"' "$secs" "$@"
+  perl -e 'alarm shift @ARGV; exec @ARGV or die "exec failed: $!\n"' "$secs" "$@"
 }
 
-# Fingerabdruck des Repo-Zustands (HEAD + Status + Diff), um unnötige Wiederholungen zu vermeiden.
+# Fingerprint of the repo state (HEAD + status + diff) to avoid unnecessary repeated work.
 ac_fingerprint() {
   ( cd "$1" 2>/dev/null && {
       git rev-parse HEAD 2>/dev/null

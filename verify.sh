@@ -1,15 +1,15 @@
 #!/bin/bash
 # verify.sh [repo] [session]
-# Harte Prüfung eines Repos. Exit 0 = grün, 1 = rot, 2 = kein Git-Repo.
-# Erkennt den Typ (Python/uv, Node, Rust) oder nutzt VERIFY_CMD aus .auto-claude.env bzw.
-# ~/.auto-claude/repos/<ordner>.env. Log: ~/.auto-claude/state/<session>/last-verify.log
+# Hard checks for a repo. Exit 0 = passed, 1 = failed, 2 = not a Git repo.
+# Detects the project type (Python/uv, Node, Rust) or uses VERIFY_CMD from .auto-claude.env or
+# ~/.auto-claude/repos/<folder>.env. Log: ~/.auto-claude/state/<session>/last-verify.log
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
 REPO="${1:-$PWD}"
 SESSION="${2:-${AC_SESSION:-manual}}"
-cd "$REPO" 2>/dev/null || { echo "Ordner nicht gefunden: $REPO"; exit 2; }
-git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "Kein Git-Repo: $REPO"; exit 2; }
+cd "$REPO" 2>/dev/null || { echo "Directory not found: $REPO"; exit 2; }
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "Not a Git repo: $REPO"; exit 2; }
 ac_load_config
 ac_load_repo_env "$REPO"
 
@@ -22,7 +22,7 @@ FAIL=0
 FAILED_STEPS=""
 log() { printf '%s\n' "$*" | tee -a "$LOG"; }
 
-# step <name> <befehl...>: führt aus, loggt, sammelt Fehler (bricht NICHT ab, damit alle Fehler sichtbar sind)
+# step <name> <command...>: runs it, logs it, collects failures (does NOT abort, so every failure is visible)
 step() {
   local name="$1" out rc
   shift
@@ -32,7 +32,7 @@ step() {
   if [ "$rc" -eq 0 ]; then
     log "OK  $name"
   else
-    log "FEHLER $name (exit $rc)"
+    log "FAIL $name (exit $rc)"
     printf '%s\n' "$out" | tail -n 25
     FAIL=1
     FAILED_STEPS="$FAILED_STEPS $name"
@@ -41,7 +41,7 @@ step() {
 
 log "verify $(ac_now) in $REPO"
 
-# ---- 1) Verbotene Dateien in Änderungen (Arbeitsbaum, Index, unpushed Commits) --------------------
+# ---- 1) Forbidden files among the changes (working tree, index, unpushed commits) ------------------
 changed_files() {
   git -c core.quotepath=off diff --name-only --diff-filter=d HEAD 2>/dev/null
   git -c core.quotepath=off diff --cached --name-only --diff-filter=d 2>/dev/null
@@ -50,21 +50,22 @@ changed_files() {
     git -c core.quotepath=off diff --name-only --diff-filter=d '@{upstream}..HEAD' 2>/dev/null
   fi
 }
-FORBIDDEN_RE='(^|/)(eingang|testdaten|ausgabe)/|\.(xlsx|xls|csv)$|(^|/)\.env(\.[^/]*)?$'
-if [ -n "$FORBIDDEN_REGEX" ]; then FORBIDDEN_RE="$FORBIDDEN_REGEX"; fi
-ALLOW_RE='^tests/fixtures/golden/|(^|/)\.env\.(example|sample|template)$'
+# Default: typical secret/credential files. Add project-specific rules via FORBIDDEN_REGEX.
+FORBIDDEN_RE='(^|/)\.env(\.[^/]*)?$|\.(pem|key)$|(^|/)id_rsa[^/]*$|(^|/)credentials\.json$'
+if [ -n "$FORBIDDEN_REGEX" ]; then FORBIDDEN_RE="$FORBIDDEN_RE|$FORBIDDEN_REGEX"; fi
+ALLOW_RE='(^|/)\.env\.(example|sample|template)$'
 if [ -n "$ALLOW_REGEX" ]; then ALLOW_RE="$ALLOW_RE|$ALLOW_REGEX"; fi
 BAD="$(changed_files | sort -u | grep -Ei "$FORBIDDEN_RE" | grep -Eiv "$ALLOW_RE" || true)"
 if [ -n "$BAD" ]; then
-  log "FEHLER verbotene-dateien: folgende Dateien dürfen nicht im Repo-Stand/Commit liegen (nur Namen, keine Inhalte):"
+  log "FAIL forbidden-files: these files must not be in the repo state/commits (names only, no contents):"
   printf '%s\n' "$BAD" | head -n 20 | tee -a "$LOG"
   FAIL=1
-  FAILED_STEPS="$FAILED_STEPS verbotene-dateien"
+  FAILED_STEPS="$FAILED_STEPS forbidden-files"
 else
-  log "OK  verbotene-dateien"
+  log "OK  forbidden-files"
 fi
 
-# ---- 2) Fachliche Prüfungen -----------------------------------------------------------------------
+# ---- 2) Project checks ----------------------------------------------------------------------------
 DETECTED=0
 if [ -n "$VERIFY_CMD" ]; then
   DETECTED=1
@@ -96,14 +97,14 @@ else
     step cargo-test cargo test
   fi
 fi
-[ "$DETECTED" -eq 1 ] || log "Hinweis: keine fachlichen Checks erkannt (nur Dateiprüfung). VERIFY_CMD in .auto-claude.env setzbar."
+[ "$DETECTED" -eq 1 ] || log "Note: no project checks detected (file check only). You can set VERIFY_CMD in .auto-claude.env."
 
-# ---- 3) Optional: Push + CI (nur wenn alles grün) -------------------------------------------------
+# ---- 3) Optional: push + CI (only if everything passed) -------------------------------------------
 if [ "$FAIL" -eq 0 ] && [ "$AUTO_PUSH" = "1" ]; then
   BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)"
   case "$BRANCH" in
     main|master|HEAD)
-      log "Hinweis: AUTO_PUSH übersprungen (Branch '$BRANCH' - nie automatisch auf main/master/detached pushen)." ;;
+      log "Note: AUTO_PUSH skipped (branch '$BRANCH' - never push automatically to main/master/detached HEAD)." ;;
     *)
       PUSH_NEEDED=0
       if git rev-parse --abbrev-ref '@{upstream}' >/dev/null 2>&1; then
@@ -121,18 +122,18 @@ if [ "$FAIL" -eq 0 ] && [ "$AUTO_PUSH" = "1" ]; then
           if [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ]; then
             step ci gh run watch "$RUN_ID" --exit-status
           else
-            log "Hinweis: kein CI-Lauf für diesen Commit gefunden."
+            log "Note: no CI run found for this commit."
           fi
         fi
       else
-        log "Hinweis: nichts zu pushen."
+        log "Note: nothing to push."
       fi ;;
   esac
 fi
 
 if [ "$FAIL" -eq 0 ]; then
-  log "ERGEBNIS: GRÜN"
+  log "RESULT: PASSED"
   exit 0
 fi
-log "ERGEBNIS: ROT (${FAILED_STEPS# })"
+log "RESULT: FAILED (${FAILED_STEPS# })"
 exit 1
