@@ -1,10 +1,11 @@
 #!/bin/bash
 # review.sh <repo> [session]
-# Optional, read-only second reviewer on the Git diff (agy | codex | both | none).
+# Optional, read-only second reviewer(s) on the Git diff. REVIEWER: none | agy | codex | a list such as
+# "agy,codex" or "codex,agy" (run in this order) | both (= agy,codex).
 # Result: ~/.auto-claude/state/<session>/review.md.
 # Exit 0 = ok (or REVIEWER=none / nothing to review), 2 = a reviewer reports issues,
 # 3 = no usable review: a reviewer failed (timeout, error, empty answer, no VERDICT line), or none was available.
-# A reviewer that is not installed/logged in is only tolerated with REVIEWER=both if the other one gave a verdict.
+# A reviewer that is not installed/logged in is only tolerated with several reviewers if another one gave a verdict.
 # Privacy: the reviewer runs in an empty temp folder (no access to the repo) and only receives the
 # diff in its prompt; forbidden files (secret defaults from verify.sh or FORBIDDEN_REGEX) are filtered out.
 set -uo pipefail
@@ -14,11 +15,9 @@ REPO="${1:?Usage: review.sh <repo> [session]}"
 SESSION="${2:-${AC_SESSION:-manual}}"
 ac_load_config
 ac_load_repo_env "$REPO" "$SESSION"
-case "$REVIEWER" in
-  none|"") echo "Reviewer: none - nothing to do."; exit 0 ;;
-  agy|codex|both) ;;
-  *) echo "Unknown REVIEWER '$REVIEWER' (allowed: none|agy|codex|both)" >&2; exit 64 ;;
-esac
+REVIEWERS="$(ac_reviewer_list "$REVIEWER")" || {
+  echo "Unknown REVIEWER '$REVIEWER' (allowed: none, agy, codex, both or a list such as agy,codex)" >&2; exit 64; }
+if [ -z "$REVIEWERS" ]; then echo "Reviewer: none - nothing to do."; exit 0; fi
 
 SDIR="$AC_STATE_ROOT/$SESSION"
 mkdir -p "$SDIR"
@@ -130,11 +129,12 @@ run_codex() {
   eval_result "codex (ChatGPT)" "$rc" "$res"
 }
 
-case "$REVIEWER" in
-  agy) run_agy ;;
-  codex) run_codex ;;
-  both) run_agy; run_codex ;;
-esac
+for rv in $REVIEWERS; do
+  case "$rv" in
+    agy) run_agy ;;
+    codex) run_codex ;;
+  esac
+done
 
 [ "$ISSUES" -eq 1 ] && exit 2
 if [ "$FAILED" -eq 1 ] || [ "$VERDICTS" -eq 0 ]; then
