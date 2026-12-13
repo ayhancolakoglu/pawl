@@ -16217,7 +16217,7 @@ var import_react29 = __toESM(require_react(), 1);
 
 // src/commands.ts
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { statSync as statSync2, writeFileSync } from "node:fs";
 import { join as join2 } from "node:path";
 
 // src/state.ts
@@ -16543,13 +16543,29 @@ var REVIEWER_HINTS = [
   },
   {
     name: "goal",
-    args: "<condition>",
-    summary: "Give the run a new /goal (replaces the current one)",
+    args: "[condition]",
+    summary: "Show the run's goal, or give it a new /goal (replaces the current one)",
     run: (_args, raw, ctx) => {
+      let text = raw.trim();
+      if (!text) {
+        let n = needRun(ctx);
+        if (n) return n;
+        let file = join2(STATE_ROOT, ctx.session, "prompt.txt"), goal = readText(file).replace(/^\/goal\s+/, "").trim();
+        if (!goal) return { kind: "flash", text: "No goal recorded for this run.", tone: "warn" };
+        let at = statSync2(file).mtime;
+        return {
+          kind: "output",
+          title: "Goal",
+          lines: [
+            goal,
+            "",
+            `Set ${at.toLocaleString()}. Claude Code clears a goal once it is met: //goal shows Claude's own view of it.`,
+            "Change it with: /goal <new condition>"
+          ]
+        };
+      }
       let r = needAlive(ctx);
       if (r) return r;
-      let text = raw.trim();
-      if (!text) return { kind: "flash", text: "Usage: /goal <condition>, e.g. /goal all milestones in docs/PLAN.md are done", tone: "warn" };
       if (!sendToClaude(ctx.session, `/goal ${text}`)) return { kind: "flash", text: "Could not send (session gone?).", tone: "bad" };
       try {
         writeFileSync(join2(STATE_ROOT, ctx.session, "prompt.txt"), `/goal ${text}
@@ -17222,7 +17238,7 @@ run, or a list of runs.
 Type a message and press Enter to send it to Claude. Commands start with / (a menu completes them):
   /reviewer agy,codex   /reviewer 2 codex   /reviewer none     set the second reviewers
   /auto-push on|off                                        push + CI after checks and review
-  /stop  /stop after-milestone   /goal <condition>   /send /compact   /attach
+  /stop  /stop after-milestone   /goal [condition]   /send /compact   /attach
   /start --plan docs/PLAN.md   /init <dir>   /sessions   /status   /settings   /doctor   /help   /quit
 
 Options:
@@ -17270,6 +17286,7 @@ function plainStatus(session) {
   return [
     `session:  ${session} (${s.alive ? "running" : "ended"})`,
     `repo:     ${meta.repo ?? "?"}${s.git.branch ? ` [${s.git.branch}]` : ""}${s.git.commits !== void 0 ? `, ${s.git.commits} commits since start` : ""}`,
+    `goal:     ${meta.goal ?? "-"}`,
     `checks:   ${s.verify.state}${s.verify.failedSteps ? ` (${s.verify.failedSteps})` : ""}`,
     `review:   ${s.review.state}${rv ? ` ${rv}` : ""}`,
     `push:     ${s.push.state}${s.push.ci ? ` ci=${s.push.ci}` : ""}`,
