@@ -295,14 +295,15 @@ Claude works inside the repo, and so do the tests and check configs. On every ch
 
 | Change since the start of the run | What happens |
 |---|---|
-| A test file is deleted | blocks |
-| More `skip`/`xfail`/`.only`/`xit`/`t.Skip`/`#[ignore]`/`@Disabled` markers in a test file | blocks |
+| A test file is deleted, moved out of the test paths, or removed from Git | blocks |
+| More `skip`/`xfail`/`.only`/`xit`/`t.Skip`/`#[ignore]`/`@Disabled` markers in a test file, or `collect_ignore` in a `conftest.py` | blocks |
 | A check config changed: `ruff.toml`, `mypy.ini`, `pytest.ini`, `tox.ini`, `.coveragerc`, `.flake8`, `tsconfig*.json`, ESLint/Prettier/Biome, Jest/Vitest/Mocha, `clippy.toml`, `.golangci.yml`, `.pre-commit-config.yaml`, `.github/workflows/`, or a file matching `PROTECTED_REGEX` | blocks |
 | The check part of `package.json` (test/lint/type/format scripts, `jest`, `eslintConfig` ...), `pyproject.toml`/`setup.cfg` (`[tool.ruff]`, `[tool.mypy]`, `[tool.pytest]`, `[tool.coverage]` ...) or `Cargo.toml` (`[lints]`) changed | blocks |
+| A new check config (e.g. a `pytest.ini`, which wins over `pyproject.toml`) in a repo that already had tests or check configs at the start | blocks |
 | Anything under `.claude/`, or `.pawl.env` | blocks |
 | An existing test file changed otherwise | reported |
 
-New files are fine (a new test, a first `ruff.toml`), so is a new dependency in `package.json` or `pyproject.toml`.
+New tests are fine, and so are the first check configs of a fresh project (they are reported), and a new dependency in `package.json` or `pyproject.toml`. Renames count as deleting the old file. The checks that ran at the start keep running: removing `ruff` from `pyproject.toml` or the `test` script from `package.json` does not drop them.
 
 **blocks** means the check fails with `protected-files`, Claude is asked to undo the change or explain it in `notes/assumptions.md`, and you get a notification right away ("approval needed"). If the change is right, allow it:
 

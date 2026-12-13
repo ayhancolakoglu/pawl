@@ -37,6 +37,10 @@ if [ "$AC_HOME" = "$HOME/.pawl" ] && [ -d "$LEGACY" ] && [ ! -L "$LEGACY" ] && [
   fi
 fi
 
+if [ "$AC_HOME" = "$HOME/.pawl" ] && [ -d "$LEGACY" ] && [ ! -L "$LEGACY" ] && [ -d "$AC_HOME" ]; then
+  echo "Note: both $LEGACY and $AC_HOME exist. pawl uses $AC_HOME; copy what you still need"
+  echo "      (config.env, repos/) from $LEGACY, then remove it."
+fi
 mkdir -p "$AC_HOME/state" "$AC_HOME/repos" "$BIN"
 for f in $FILES; do
   chmod +x "$REPO_DIR/$f"
@@ -47,7 +51,9 @@ ln -sfn "$AC_HOME/pawl" "$BIN/pawl"
 ln -sfn "$AC_HOME/auto-claude" "$BIN/auto-claude"   # old name, kept for now
 
 # Hook settings with an absolute path (only for pawl runs; ~/.claude/settings.json stays untouched)
-sed "s|__AC_HOME__|$AC_HOME|g" "$REPO_DIR/hook-settings.json.tmpl" > "$AC_HOME/hook-settings.json"
+# (the path is quoted in the command, so a home folder with spaces works; escaped for sed)
+AC_HOME_SED="$(printf '%s' "$AC_HOME" | sed 's/[\\&|]/\\&/g')"
+sed "s|__AC_HOME__|$AC_HOME_SED|g" "$REPO_DIR/hook-settings.json.tmpl" > "$AC_HOME/hook-settings.json"
 
 # Create config.env (never overwrite it)
 if [ ! -f "$AC_HOME/config.env" ]; then

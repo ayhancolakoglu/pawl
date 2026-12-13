@@ -22,8 +22,8 @@ notify() { bash "$AC_BIN_DIR/notify.sh" "$1" "$2" || true; }
 wlog() { printf '%s %s\n' "$(ac_now)" "$*" >> "$SDIR/watchdog.log"; }
 wlog "Watchdog started for $SESS (interval ${WATCHDOG_INTERVAL}s, stall ${STALL_MINUTES} min)"
 
-while tmux has-session -t "$SESS" 2>/dev/null; do
-  pane="$(tmux capture-pane -p -S -80 -t "$SESS" 2>/dev/null || true)"
+while tmux has-session -t "=$SESS" 2>/dev/null; do
+  pane="$(tmux capture-pane -p -S -80 -t "=$SESS:" 2>/dev/null || true)"
   now="$(date +%s)"
   hash="$(printf '%s' "$pane" | ac_sha | cut -d' ' -f1)"
   if [ "$hash" != "$last_hash" ]; then
@@ -35,9 +35,9 @@ while tmux has-session -t "$SESS" 2>/dev/null; do
   #    (not after "pawl stop --after-milestone": then Claude should stop after this milestone)
   if [ ! -f "$SDIR/stop-requested" ] && printf '%s' "$pane" | grep -Eiq 'Automatic continue stopped|automatic continue.*(stopped|paused)'; then
     if [ $((now - last_cont)) -ge "$COOLDOWN" ]; then
-      tmux send-keys -t "$SESS" -l "$CONTINUE_PROMPT"
+      tmux send-keys -t "=$SESS:" -l "$CONTINUE_PROMPT"
       sleep 1
-      tmux send-keys -t "$SESS" Enter
+      tmux send-keys -t "=$SESS:" Enter
       last_cont="$now"
       wlog "Continuation prompt sent"
       notify "pawl: $SESS" "Automatic continuation had stopped - continuation prompt sent."

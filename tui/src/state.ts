@@ -83,6 +83,11 @@ export function listSessions(): SessionInfo[] {
 	return list;
 }
 
+// tmux matches "-t name" by prefix when no session has exactly that name: "pawl-app" would hit
+// "pawl-app2". "=name" only matches the exact session; "=name:" is its current window/pane.
+export const sessionTarget = (s: string): string => `=${s}`;
+export const paneTarget = (s: string): string => `=${s}:`;
+
 export function sessionOf(name: string): string {
 	if (isRunName(name)) return name;
 	const clean = name.replace(/[^A-Za-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
@@ -115,7 +120,7 @@ function unquote(s: string): string {
 export function loadMeta(session: string): SessionMeta {
 	const sd = join(STATE_ROOT, session);
 	const launch = readText(join(sd, 'launch.sh'));
-	let repo = readText(join(sd, 'repo')).trim() || run('tmux', ['display-message', '-p', '-t', session, '#{session_path}'])?.trim() || undefined;
+	let repo = readText(join(sd, 'repo')).trim() || run('tmux', ['display-message', '-p', '-t', paneTarget(session), '#{session_path}'])?.trim() || undefined;
 	if (!repo) {
 		const m = launch.match(/^cd (.+) \|\| exit 1$/m);
 		if (m) repo = unquote(m[1]);
@@ -336,7 +341,7 @@ export function readStatus(meta: SessionMeta, alive: boolean): Status {
 // the Claude pane
 // ---------------------------------------------------------------------------------------------------
 export function capturePane(session: string, history = 1000): string[] | undefined {
-	const out = run('tmux', ['capture-pane', '-p', '-e', '-t', session, '-S', `-${history}`], 2000);
+	const out = run('tmux', ['capture-pane', '-p', '-e', '-t', paneTarget(session), '-S', `-${history}`], 2000);
 	if (out === undefined) return undefined;
 	const lines = out.replace(/\n$/, '').split('\n');
 	while (lines.length > 0 && stripAnsi(lines[lines.length - 1]).trim() === '') lines.pop();
@@ -355,30 +360,30 @@ export function looksLikePrompt(lines: string[]): boolean {
 }
 
 export function clientsAttached(session: string): number {
-	const out = run('tmux', ['list-clients', '-t', session, '-F', '#{client_name}']);
+	const out = run('tmux', ['list-clients', '-t', sessionTarget(session), '-F', '#{client_name}']);
 	return out ? out.split('\n').filter(Boolean).length : 0;
 }
 
 export function sendToClaude(session: string, text: string): boolean {
-	if (run('tmux', ['send-keys', '-t', session, '-l', text]) === undefined) return false;
+	if (run('tmux', ['send-keys', '-t', paneTarget(session), '-l', text]) === undefined) return false;
 	// Claude Code needs a short pause before Enter, otherwise the text can end up as a paste without submit
-	setTimeout(() => run('tmux', ['send-keys', '-t', session, 'Enter']), 400);
+	setTimeout(() => run('tmux', ['send-keys', '-t', paneTarget(session), 'Enter']), 400);
 	return true;
 }
 
 // Presses one key in Claude's pane (e.g. Enter to confirm a dialog such as "Do you trust this folder?").
 export function sendKeyToClaude(session: string, key: string): boolean {
-	return run('tmux', ['send-keys', '-t', session, key]) !== undefined;
+	return run('tmux', ['send-keys', '-t', paneTarget(session), key]) !== undefined;
 }
 
 // Fit Claude's tmux window to the panel while no terminal is attached, so its layout is not cut off.
 // resize-window switches the window to window-size=manual; releaseClaudeSize() undoes that again.
 export function fitClaude(session: string, cols: number, rows: number): void {
-	run('tmux', ['resize-window', '-t', session, '-x', String(cols), '-y', String(rows)]);
+	run('tmux', ['resize-window', '-t', paneTarget(session), '-x', String(cols), '-y', String(rows)]);
 }
 
 export function releaseClaudeSize(session: string): void {
-	run('tmux', ['set-option', '-w', '-u', '-t', session, 'window-size']);
+	run('tmux', ['set-option', '-w', '-u', '-t', paneTarget(session), 'window-size']);
 }
 
 export function logFiles(stateDir: string) {

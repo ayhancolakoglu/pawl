@@ -440,6 +440,20 @@ export function suggestions(line: string, ctx: CmdContext): Suggestion[] {
 		.map(h => ({ label: h.value, note: h.note, insert: `${prefix}${h.value}`, runnable: true }));
 }
 
+// True when the word being typed is already one of the hints for that position (e.g. "/reviewer agy"):
+// Enter then runs the line as typed instead of the first longer hint ("agy,codex").
+export function argIsComplete(line: string, ctx: CmdContext): boolean {
+	const sp = line.indexOf(' ');
+	if (!line.startsWith('/') || line.startsWith('//') || sp === -1) return false;
+	const cmd = findCommand(line.slice(1, sp));
+	if (!cmd?.argHints) return false;
+	const words = line.slice(sp + 1).split(' ');
+	const current = words[words.length - 1];
+	if (!current) return false;
+	const before = words.slice(0, -1).filter(Boolean);
+	return cmd.argHints([...before, current], ctx).some(h => h.value.toLowerCase() === current.toLowerCase());
+}
+
 // ---------------------------------------------------------------------------------------------------
 // one line from the prompt
 // ---------------------------------------------------------------------------------------------------

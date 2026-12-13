@@ -445,6 +445,11 @@ if command -v tmux >/dev/null 2>&1; then
     check "ui: /sessions shows the run list" screen_has "pawl · runs"
     tmux send-keys -t "$U12" Enter
     check "ui: Enter in the run list opens the selected run" screen_has "pawl pawl-selftest12"
+    tmux send-keys -t "$U12" -l "/reviewer agy"; sleep 0.5; tmux send-keys -t "$U12" Enter
+    settings_has() { local i; for i in 1 2 3 4 5 6; do grep -qx "$1" "$AC_HOME/state/pawl-selftest12/settings.env" && return 0; sleep 1; done; return 1; }
+    check "ui: typed /reviewer agy + Enter sets agy (not the longer menu entry agy,codex)" settings_has 'REVIEWER="agy"'
+    tmux send-keys -t "$U12" -l "/reviewer co"; sleep 0.5; tmux send-keys -t "$U12" Enter
+    check "ui: /reviewer co + Enter still takes the highlighted entry (codex)" settings_has 'REVIEWER="codex"'
     tmux kill-session -t "$U12" 2>/dev/null
     bash "$ROOT/pawl" ui selftest12 --exec "/stop after-milestone" >/dev/null 2>&1
     check "ui /stop after-milestone records the request" [ -f "$AC_HOME/state/pawl-selftest12/stop-requested" ]
@@ -592,6 +597,85 @@ bash "$ROOT/verify.sh" "$P" "$PS" --no-push >/dev/null 2>&1
 PATH="$TMP/bin2:$PATH" AC_REVIEWER=agy bash "$ROOT/review.sh" "$P" "$PS" >/dev/null 2>&1
 check "review: the reviewers get the protected changes to judge" grep -q 'PROTECTED CHANGES' "$PD/review.md"
 rm -f "$AC_HOME/repos/prot.env"
+
+echo "[16] review fixes: protected-file bypasses, kept checks, push target, exact run names"
+# Protected files: ways around the scan that used to pass
+printf 'VERIFY_CMD="true"\n' > "$PD/repos-env.start"
+pv; check "protected: (clean start for [16])" [ $? -eq 0 ]
+rm -f "$PD/protected-allowed"
+git -C "$P" add -A; git -C "$P" commit -qm "state before [16]"; git -C "$P" rev-parse HEAD > "$PD/base-sha"
+git -C "$P" mv tests/test_a.py old_a.py
+pv; check "protected: moving a test out of tests/ counts as deleting it" bash -c '[ $1 -eq 1 ] && grep -q "deleted-test	tests/test_a.py" "$2/protected-blocked"' _ $? "$PD"
+git -C "$P" mv old_a.py tests/test_a.py
+git -C "$P" mv ruff.toml ruff.toml.bak
+pv; check "protected: renaming a check config away blocks" bash -c '[ $1 -eq 1 ] && grep -q "check-config	ruff.toml	deleted" "$2/protected-blocked"' _ $? "$PD"
+git -C "$P" mv ruff.toml.bak ruff.toml
+git -C "$P" rm -q --cached tests/test_a.py; echo 'tests/' > "$P/.git/info/exclude"
+pv; check "protected: a test removed from Git but left on disk counts as deleted" bash -c '[ $1 -eq 1 ] && grep -q "deleted-test	tests/test_a.py" "$2/protected-blocked"' _ $? "$PD"
+: > "$P/.git/info/exclude"; git -C "$P" add tests/test_a.py
+printf '[pytest]\naddopts = -k nothing\n' > "$P/pytest.ini"
+pv; check "protected: a NEW check config (pytest.ini over pyproject.toml) blocks" bash -c '[ $1 -eq 1 ] && grep -q "new-check-config	pytest.ini" "$2/protected-blocked"' _ $? "$PD"
+rm -f "$P/pytest.ini"
+printf 'collect_ignore_glob = ["*"]\n' > "$P/conftest.py"
+pv; check "protected: collect_ignore in a new conftest.py blocks" bash -c '[ $1 -eq 1 ] && grep -q "skip-marker	conftest.py" "$2/protected-blocked"' _ $? "$PD"
+rm -f "$P/conftest.py"
+printf '{\n  "name": "p",\n  "scripts": { "test": "pytest -q -x", "start": "node ." },\n  "dependencies": {}\n}\n' > "$P/package.json"
+pv; bash "$ROOT/pawl" allow-protected "$PS" >/dev/null 2>&1; pv
+check "protected: allowed check settings in package.json pass" [ $? -eq 0 ]
+printf '{\n  "name": "p",\n  "scripts": { "test": "pytest -q -x", "start": "node ." },\n  "dependencies": { "left-pad": "1.3.0" }\n}\n' > "$P/package.json"
+pv; check "protected: ... a dependency added later needs no new approval" [ $? -eq 0 ]
+printf '{\n  "name": "p",\n  "scripts": { "test": "true", "start": "node ." },\n  "dependencies": { "left-pad": "1.3.0" }\n}\n' > "$P/package.json"
+pv; check "protected: ... changing the check settings again does" [ $? -eq 1 ]
+git -C "$P" checkout -q package.json; rm -f "$PD/protected-allowed"
+pv; check "protected: (back to clean)" [ $? -eq 0 ]
+F16="$TMP/fresh16"; mkdir -p "$F16/docs"; git -C "$F16" init -q; echo '# plan' > "$F16/docs/PLAN.md"
+git -C "$F16" add -A; git -C "$F16" commit -qm plan
+FD="$AC_HOME/state/pawl-fresh16"; mkdir -p "$FD"; git -C "$F16" rev-parse HEAD > "$FD/base-sha"
+printf 'VERIFY_CMD="true"\n' > "$FD/repos-env.start"; echo '{}' > "$F16/tsconfig.json"
+bash "$ROOT/verify.sh" "$F16" pawl-fresh16 --no-push >/dev/null 2>&1
+check "protected: in a fresh project the first check configs are only reported" bash -c '[ $1 -eq 0 ] && grep -q "^report	new-check-config	tsconfig.json" "$2/protected.txt"' _ $? "$FD"
+
+# A check that ran at the start keeps running when its trigger is removed
+if command -v npm >/dev/null 2>&1; then
+  N16="$TMP/npm16"; mkdir -p "$N16"; git -C "$N16" init -q
+  printf '{\n  "name": "n",\n  "scripts": { "test": "node -e \\"process.exit(3)\\"" }\n}\n' > "$N16/package.json"
+  git -C "$N16" add -A; git -C "$N16" commit -qm n
+  ND="$AC_HOME/state/pawl-npm16"; mkdir -p "$ND"; git -C "$N16" rev-parse HEAD > "$ND/base-sha"; : > "$ND/repos-env.start"
+  printf '{\n  "name": "n",\n  "scripts": {}\n}\n' > "$N16/package.json"
+  bash "$ROOT/verify.sh" "$N16" pawl-npm16 --no-push >/dev/null 2>&1
+  check "verify: removing the test script does not drop npm test" grep -q 'FAIL npm-test' "$ND/last-verify.log"
+else
+  echo "  --   npm missing, skipped"
+fi
+
+# AUTO_PUSH pushes to the branch of the same name, also when it tracks origin/main
+B16="$TMP/push16"; git init -q --bare "$B16/remote.git"; git clone -q "$B16/remote.git" "$B16/w" 2>/dev/null
+git -C "$B16/w" commit -q --allow-empty -m first; git -C "$B16/w" push -q origin HEAD:main 2>/dev/null; git -C "$B16/w" fetch -q 2>/dev/null
+git -C "$B16/w" checkout -q -b feat16 origin/main; git -C "$B16/w" config push.default upstream
+git -C "$B16/w" commit -q --allow-empty -m second
+BD="$AC_HOME/state/pawl-push16"; mkdir -p "$BD"; printf 'VERIFY_CMD="true"\n' > "$BD/repos-env.start"
+AC_AUTO_PUSH=1 bash "$ROOT/verify.sh" "$B16/w" pawl-push16 >/dev/null 2>&1
+check "push: a branch tracking origin/main is pushed to its own name, main stays" bash -c \
+  '[ "$(git -C "$1/remote.git" rev-parse feat16 2>/dev/null)" = "$(git -C "$1/w" rev-parse HEAD)" ] && [ "$(git -C "$1/remote.git" log --format=%s -1 main)" = first ]' _ "$B16"
+
+if command -v tmux >/dev/null 2>&1; then
+  # tmux matches -t by prefix: "pawl-app" must never reach a running "pawl-app2"
+  export NOTIFY_DRYRUN=1
+  tmux new-session -d -s pawl-prefix16x "sleep 60"
+  OUT="$(bash "$ROOT/pawl" stop prefix16 2>&1)"
+  check "stop <name> does not stop a run whose name merely starts with it" bash -c 'tmux has-session -t =pawl-prefix16x 2>/dev/null && grep -q "was not running" <<<"$1"' _ "$OUT"
+  S16="$TMP/prefix16"; mkdir -p "$S16"; git -C "$S16" init -q; git -C "$S16" commit -q --allow-empty -m x
+  printf '#!/bin/bash\nsleep 30\n' > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
+  mkdir -p "$AC_HOME/state/ac-prefix16"
+  OUT="$(PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$S16" --goal x 2>&1)"
+  check "start is not refused because of a run with a longer name" grep -q '^Started: pawl-prefix16 ' <<<"$OUT"
+  check "a new run is pawl-<name> even if an old ac-<name> state folder exists" tmux has-session -t =pawl-prefix16
+  bash "$ROOT/pawl" stop pawl-prefix16 >/dev/null 2>&1; tmux kill-session -t =pawl-prefix16x 2>/dev/null
+  unset NOTIFY_DRYRUN
+else
+  echo "  --   tmux missing, skipped"
+fi
+check "hook-settings: the stop-hook path is quoted (home folders with spaces)" grep -q 'bash \\"__AC_HOME__/stop-hook.sh\\"' "$ROOT/hook-settings.json.tmpl"
 
 echo
 echo "Result: $PASS ok, $FAILN failed"

@@ -18,7 +18,7 @@ import {
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { execute } from './commands.js';
-import { STATE_ROOT, listSessions, loadMeta, readStatus, releaseClaudeSize, sessionOf, tmuxSessions } from './state.js';
+import { STATE_ROOT, listSessions, loadMeta, readStatus, releaseClaudeSize, sessionOf, sessionTarget, tmuxSessions } from './state.js';
 
 const VERSION = '0.3.0';
 
@@ -173,8 +173,8 @@ async function interactive(args: Args) {
 		}
 		// attach: give the window size back so tmux sizes it for this terminal, then come back.
 		// Inside tmux, switch this client over instead (the UI keeps running in its own pane).
-		if (process.env.TMUX) spawnSync('tmux', ['switch-client', '-t', n.session], { stdio: 'inherit' });
-		else spawnSync('tmux', ['attach', '-t', n.session], { stdio: 'inherit' });
+		if (process.env.TMUX) spawnSync('tmux', ['switch-client', '-t', sessionTarget(n.session)], { stdio: 'inherit' });
+		else spawnSync('tmux', ['attach', '-t', sessionTarget(n.session)], { stdio: 'inherit' });
 		session = n.session;
 		tab = 'claude';
 	}
