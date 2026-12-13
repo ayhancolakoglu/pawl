@@ -7,6 +7,8 @@ TMP="$(mktemp -d /tmp/auto-claude-smoketest.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 export AC_HOME="$TMP/home"; mkdir -p "$AC_HOME/state" "$TMP/bin"
 # A Git identity for the commits the tests make (CI machines have none configured)
+# Do not wait long for Claude Code's trust question (stub claude never shows it, except in [13])
+export AC_TRUST_WAIT=1
 export GIT_AUTHOR_NAME=smoketest GIT_AUTHOR_EMAIL=smoketest@example.com
 export GIT_COMMITTER_NAME=smoketest GIT_COMMITTER_EMAIL=smoketest@example.com
 PASS=0; FAILN=0
@@ -406,6 +408,8 @@ if command -v tmux >/dev/null 2>&1; then
   bash "$ROOT/auto-claude" set auto-push on --session ac-selftest12 --run-only >/dev/null 2>&1
   check "--run-only leaves the repo default alone" bash -c '! grep -q AUTO_PUSH "$1"' _ "$AC_HOME/repos/runrepo.env"
   check "status shows the run's goal" bash -c 'bash "$1" status | grep -q "^    Goal: selftest$"' _ "$ROOT/auto-claude"
+  check "status warns that auto-push has no remote to push to" bash -c 'bash "$1" status | grep -q "Auto-push: on, but no remote"' _ "$ROOT/auto-claude"
+  check "rules tell Claude to commit finished steps" grep -q 'Commit your work yourself' "$AC_HOME/state/ac-selftest12/rules.md"
   check "status shows the run's reviewer and auto-push" bash -c 'bash "$1" status | grep -q "Reviewer: agy   Auto-push: on"' _ "$ROOT/auto-claude"
   bash "$ROOT/auto-claude" send selftest12 "hello from send" >/dev/null 2>&1
   sleep 1
@@ -452,6 +456,49 @@ if command -v tmux >/dev/null 2>&1; then
 else
   echo "  --   tmux missing, skipped"
 fi
+
+echo "[13] Claude Code's workspace trust question, codex call"
+if command -v tmux >/dev/null 2>&1; then
+  export NOTIFY_DRYRUN=1
+  T13="$TMP/trustrepo"; mkdir -p "$T13"
+  git -C "$T13" init -q -b feature; echo x > "$T13/a.txt"; git -C "$T13" add a.txt; git -C "$T13" commit -qm x
+  cat > "$TMP/bin/claude" <<EOF
+#!/bin/bash
+echo "Do you trust the files in this folder?"; echo " > 1. Yes, proceed"; echo "   2. No, exit"; echo "Enter to confirm · Esc to exit"
+read -r a; echo "TRUST-ANSWERED" > "$TMP/trust-answer.txt"; cat
+EOF
+  chmod +x "$TMP/bin/claude"
+  rm -f "$TMP/trust-answer.txt"
+  OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/auto-claude" start "$T13" --goal x --name trust1 </dev/null 2>&1)"
+  sleep 1
+  check "trust: without --trust and a terminal it is not answered" [ ! -f "$TMP/trust-answer.txt" ]
+  check "trust: start says the run waits and how to answer" grep -q 'run waits until it is answered' <<<"$OUT"
+  bash "$ROOT/auto-claude" stop trust1 >/dev/null 2>&1
+  OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/auto-claude" start "$T13" --goal x --name trust2 --trust </dev/null 2>&1)"
+  for _ in 1 2 3 4 5; do [ -f "$TMP/trust-answer.txt" ] && break; sleep 1; done
+  check "trust: --trust answers the question" [ -f "$TMP/trust-answer.txt" ]
+  check "trust: logged" grep -q 'Workspace trust for .* accepted' "$AC_HOME/state/ac-trust2/watchdog.log"
+  bash "$ROOT/auto-claude" stop trust2 >/dev/null 2>&1
+  mkdir -p "$TMP/cc"; printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}\n' "$(cd "$T13" && pwd -P)" > "$TMP/cc/.claude.json"
+  OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/auto-claude" start "$T13" --goal x --name trust3 </dev/null 2>&1)"
+  check "trust: an already trusted folder is not waited for" bash -c '! grep -q "Claude Code asks" <<<"$1"' _ "$OUT"
+  bash "$ROOT/auto-claude" stop trust3 >/dev/null 2>&1
+  unset NOTIFY_DRYRUN
+else
+  echo "  --   tmux missing, skipped"
+fi
+cat > "$TMP/bin/codex" <<'EOF'
+#!/bin/bash
+case "$1" in login) exit 0 ;; esac
+printf '%s\n' "$@" > "$(dirname "$0")/codex-args.txt"
+o=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && o="$2"; shift; done
+echo "VERDICT: OK" > "$o"
+EOF
+chmod +x "$TMP/bin/codex"
+echo change13 >> "$R/README.md"
+PATH="$TMP/bin:$PATH" AC_REVIEWER=codex bash "$ROOT/review.sh" "$R" r13 >/dev/null 2>&1
+check "codex runs read-only with approval_policy=never" bash -c 'grep -qx "approval_policy=never" "$1" && grep -qx "read-only" "$1"' _ "$TMP/bin/codex-args.txt"
+git -C "$R" checkout -q README.md 2>/dev/null || true
 
 echo
 echo "Result: $PASS ok, $FAILN failed"
