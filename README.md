@@ -168,14 +168,22 @@ auto-claude init ~/Projects/my-project "Short description of the idea"
 
 This planning session is a normal interactive Claude Code session without the Stop hook.
 
-The first time it starts in a new folder, Claude Code may ask you to trust that folder. Confirm once (`attach`). The watchdog notifies you if Claude is waiting for input.
+### Workspace trust (first run in a folder)
+
+The first time Claude Code runs in a folder, it asks "Do you trust the files in this folder?" (it would then use the folder's `.claude/` settings, hooks and MCP servers). Until that is answered, an autonomous run cannot start. `init` already answers it in its planning session, because you are sitting at Claude there. For a folder Claude Code has not trusted yet, `auto-claude start`:
+
+- with `--trust`: answers yes for you (for scripts, or folders you know);
+- in a terminal: shows you the question and asks `Trust this folder in Claude Code and start the run? [y/N]`;
+- otherwise (e.g. `/start` from the dashboard): leaves the question open and tells you so. Answer it in the dashboard (Enter on an empty line accepts) or with `auto-claude attach`; the watchdog also notifies you while Claude waits.
+
+auto-claude only reads Claude Code's saved trust (`~/.claude.json`), it never writes it.
 
 ## Commands
 
 | Command | Effect |
 |---|---|
 | `init <dir> ["idea"] [--template] [--no-commit] [--force]` | Prepare a new project and create `docs/PLAN.md` (interactive planning interview or template) |
-| `start [repo] [--goal "…"] [--plan file] [--push] [--reviewer LIST] [--name n]` | Start session `ac-<folder>`; `repo` defaults to the current folder; `LIST` is `agy`, `codex`, `both`, `none` or e.g. `codex,agy` |
+| `start [repo] [--goal "…"] [--plan file] [--push] [--reviewer LIST] [--name n] [--trust]` | Start session `ac-<folder>`; `repo` defaults to the current folder; `LIST` is `agy`, `codex`, `both`, `none` or e.g. `codex,agy` |
 | `ui [name] [--tab t] [--exec "/cmd"] [--status] [--once]` | Dashboard with prompt and slash commands (also: `auto-claude` without a command) |
 | `status` | Running runs, their reviewer/auto-push, last check, watchdog |
 | `stop [name] [--after-milestone]` | Stop right away, or after Claude has finished and committed the current milestone (see below) |
@@ -289,7 +297,7 @@ Log: `~/.auto-claude/state/<session>/last-verify.log`.
 
 - `both` = `agy,codex`: `agy` first, then `codex`; a list runs in its order. If one of them is not installed or not logged in, it is **skipped** (noted in the log/review) as long as the other one gave a verdict. Run `codex login` once.
 - A reviewer that fails (timeout, error, empty answer, or no `VERDICT:` line) never counts as "no issues": `review.sh` exits with 3, the notification says "Reviewer FAILED - changes not reviewed", the next stop tries again, and `AUTO_PUSH` does not push. The last `VERDICT:` line in the answer counts.
-- Reviewers run in an **empty temp folder** (no access to the repo, `agy --mode plan`, `codex exec --sandbox read-only`) and only see the diff; files matching the same forbidden-file rules as `verify.sh` (defaults plus per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`) are filtered out.
+- Reviewers run in an **empty temp folder** (no access to the repo, `agy --mode plan -p`, `codex exec --sandbox read-only -c approval_policy=never`); both work without a terminal and only see the diff; files matching the same forbidden-file rules as `verify.sh` (defaults plus per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`) are filtered out.
 
 ## Push notifications (ntfy)
 

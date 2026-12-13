@@ -121,7 +121,9 @@ run_codex() {
   if ! codex login status >/dev/null 2>&1; then skipped "codex" "not logged in (run 'codex login' once)"; return; fi
   local wd res rc
   wd="$(mktemp -d)"
-  printf '%s' "$PROMPT" | ac_run_timeout "$REVIEW_TIMEOUT" codex exec --sandbox read-only --skip-git-repo-check --ephemeral \
+  # approval_policy=never: a read-only review never asks for approval; without it codex logs on every run
+  # that approval requests will be rejected.
+  printf '%s' "$PROMPT" | ac_run_timeout "$REVIEW_TIMEOUT" codex exec -c approval_policy=never --sandbox read-only --skip-git-repo-check --ephemeral \
       -C "$wd" -o "$wd/out.txt" - >>"$LOGF" 2>&1
   rc=$?
   res="$(cat "$wd/out.txt" 2>/dev/null || true)"
