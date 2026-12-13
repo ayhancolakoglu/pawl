@@ -1,9 +1,10 @@
 // auto-claude ui - a terminal dashboard for auto-claude runs.
-// Started by "auto-claude ui [name]" (which sets AC_HOME and AC_LIB). Read-only towards the hook state;
-// the only things it does to a session are: show its tmux pane, type a message you enter ("i"),
-// attach ("a") and, while no terminal is attached, fit the tmux window to the panel.
-import React, { useState } from 'react';
-import { render, renderToString, useApp } from 'ink';
+// Started by "auto-claude ui [name]" (which sets AC_HOME, AC_LIB and AC_CLI). Read-only towards the hook's
+// counters and logs. What it does to a run: show its tmux pane, type the messages you enter, run the
+// slash commands (settings and stop go through the auto-claude CLI), attach, and, while no terminal is
+// attached, fit the tmux window to the panel.
+import React from 'react';
+import { render, renderToString } from 'ink';
 import { spawnSync } from 'node:child_process';
 import {
 	Dashboard,
@@ -14,24 +15,34 @@ import {
 	type ExitAction,
 	type TabId,
 } from './App.js';
-import { listSessions, loadMeta, readStatus, releaseClaudeSize, sessionOf, tmuxSessions } from './state.js';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { execute } from './commands.js';
+import { STATE_ROOT, listSessions, loadMeta, readStatus, releaseClaudeSize, sessionOf, tmuxSessions } from './state.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 const HELP = `auto-claude ui [name] [options]
 
-Opens a dashboard for an auto-claude session: status bar (checks, reviewers, push/CI, watchdog,
-blocks) and tabs for the live Claude pane and the logs. Without a name it opens the only running
-session, or a session picker.
+Opens a dashboard for an auto-claude run: status bar (checks, reviewers, push/CI, watchdog, blocks),
+tabs for the live Claude pane and the logs, and a prompt. Without a name it opens the only running
+run, or a list of runs.
+
+Type a message and press Enter to send it to Claude. Commands start with / (a menu completes them):
+  /reviewer agy,codex   /reviewer 2 codex   /reviewer none     set the second reviewers
+  /auto-push on|off                                        push + CI after checks and review
+  /stop  /stop after-milestone   /goal <condition>   /send /compact   /attach
+  /start --plan docs/PLAN.md   /init <dir>   /sessions   /status   /settings   /doctor   /help   /quit
 
 Options:
   --tab <claude|checks|review|push|watchdog|notes>   tab to start on
+  --exec "/command"              run one slash command against the run and print the result
   --once [--cols N] [--rows N]   print one frame and exit (no keyboard, for scripts and tests)
   --status                       print the status as plain text and exit
   --version, --help
 
-Keys: 1-6 / Tab switch tabs, ↑↓ PgUp/PgDn g/G scroll, i type a message for Claude,
-      a attach to the tmux session (detach with Ctrl+B, D to come back), s sessions, q quit`;
+Keys: Tab / Shift+Tab switch tabs (complete in the menu), ←/→ on an empty line too, ↑↓ PgUp/PgDn scroll,
+      End follow, Esc clear / close, Ctrl+P/N history, Ctrl+C clear the line, then quit`;
 
 interface Args {
 	session?: string;
@@ -40,6 +51,7 @@ interface Args {
 	status: boolean;
 	cols?: number;
 	rows?: number;
+	exec?: string;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -63,7 +75,8 @@ function parseArgs(argv: string[]): Args {
 			const t = next();
 			if (!TABS.some(x => x.id === t)) fail(`unknown tab: ${t}`);
 			a.tab = t as TabId;
-		} else if (v === '--cols') a.cols = Number(next());
+		} else if (v === '--exec') a.exec = next();
+		else if (v === '--cols') a.cols = Number(next());
 		else if (v === '--rows') a.rows = Number(next());
 		else if (v.startsWith('-')) fail(`unknown option: ${v}`);
 		else if (!a.session) a.session = sessionOf(v);
@@ -104,27 +117,10 @@ function plainStatus(session: string): string {
 }
 
 // One interactive screen: the picker or a dashboard. Resolves with what to do next.
-type Next = ExitAction | { kind: 'open'; session: string } | { kind: 'pick' };
-
-function Screen({ session, tab, onNext }: { session?: string; tab: TabId; onNext: (n: Next) => void }) {
+function Screen({ session, tab, onNext }: { session?: string; tab: TabId; onNext: (n: ExitAction) => void }) {
 	const { cols, rows } = useTermSize();
-	const { exit } = useApp();
-	const [picked] = useState(session);
-	if (!picked) {
-		return (
-			<SessionPicker
-				onPick={s => {
-					onNext({ kind: 'open', session: s });
-					exit();
-				}}
-				onQuit={() => {
-					onNext({ kind: 'quit' });
-					exit();
-				}}
-			/>
-		);
-	}
-	return <Dashboard session={picked} cols={cols} rows={rows} initialTab={tab} onExit={onNext} />;
+	if (!session) return <SessionPicker onExit={onNext} />;
+	return <Dashboard session={session} cols={cols} rows={rows} initialTab={tab} onExit={onNext} />;
 }
 
 const ALT_ON = '\u001B[?1049h\u001B[H';
@@ -145,15 +141,15 @@ async function interactive(args: Args) {
 		process.stdout.write(ALT_OFF);
 	});
 	for (;;) {
-		let next: Next = { kind: 'quit' };
+		let next: ExitAction = { kind: 'quit' };
 		process.stdout.write(ALT_ON);
 		// (incrementalRendering left off: it left stale rows behind when switching tabs in tests)
 		const app = render(<Screen session={session} tab={tab} onNext={n => (next = n)} />, {
-			exitOnCtrlC: true,
+			exitOnCtrlC: false,
 		});
 		await app.waitUntilExit();
 		process.stdout.write(ALT_OFF);
-		const n = next as Next;
+		const n = next as ExitAction;
 		if (n.kind === 'quit') break;
 		if (n.kind === 'pick') {
 			session = undefined;
@@ -161,10 +157,20 @@ async function interactive(args: Args) {
 		}
 		if (n.kind === 'open') {
 			session = n.session;
+			tab = 'claude';
 			continue;
 		}
-		// attach: give the window size back so tmux sizes it for this terminal, then come back
 		giveBackSizes();
+		if (n.kind === 'run') {
+			// an interactive CLI command (e.g. /init with its planning session) in the full terminal
+			const cli = process.env.AC_CLI;
+			if (cli) spawnSync('bash', [cli, ...n.args], { stdio: 'inherit' });
+			process.stdout.write('\nPress Enter to go back to the dashboard… ');
+			spawnSync('bash', ['-c', 'read -r _'], { stdio: 'inherit' });
+			session = n.session;
+			continue;
+		}
+		// attach: give the window size back so tmux sizes it for this terminal, then come back.
 		// Inside tmux, switch this client over instead (the UI keeps running in its own pane).
 		if (process.env.TMUX) spawnSync('tmux', ['switch-client', '-t', n.session], { stdio: 'inherit' });
 		else spawnSync('tmux', ['attach', '-t', n.session], { stdio: 'inherit' });
@@ -173,8 +179,43 @@ async function interactive(args: Args) {
 	}
 }
 
+function execOnce(line: string, session: string | undefined): number {
+	let s = session;
+	if (s && !existsSync(join(STATE_ROOT, s)) && !tmuxSessions().includes(s)) fail(`no run named ${s}.`);
+	const alive = s ? tmuxSessions().includes(s) : false;
+	const meta = s ? loadMeta(s) : undefined;
+	let r = execute(line, { session: s, alive, reviewer: meta?.reviewer, autoPush: meta?.autoPush });
+	if (r.kind === 'confirm') r = r.run(); // a typed --exec is the confirmation
+	switch (r.kind) {
+		case 'flash':
+		case 'reload':
+			if (r.text) console.log(r.text);
+			return r.kind === 'flash' && r.tone === 'bad' ? 1 : 0;
+		case 'output':
+			console.log(r.lines.join('\n'));
+			return r.tone === 'bad' ? 1 : 0;
+		case 'tab':
+			console.log(`tab: ${r.tab}`);
+			return 0;
+		case 'open':
+			console.log(`open: ${r.session}`);
+			return 0;
+		case 'quit':
+		case 'pick':
+			return 0;
+		default:
+			console.error(`/${line.replace(/^\//, '').split(' ')[0]} needs the interactive dashboard.`);
+			return 1;
+	}
+}
+
 const args = parseArgs(process.argv.slice(2));
-if (args.status || args.once) {
+if (args.exec !== undefined) {
+	const code = execOnce(args.exec, args.session ?? defaultSession());
+	// sendToClaude presses Enter after a short pause: let that happen before exiting
+	await new Promise(r => setTimeout(r, 700));
+	process.exit(code);
+} else if (args.status || args.once) {
 	const session = args.session ?? defaultSession();
 	if (!session) fail('several or no sessions found, please give a name.');
 	if (args.status) console.log(plainStatus(session));

@@ -20,7 +20,12 @@ echo "[2] help/status/doctor"
 check "help" bash "$ROOT/auto-claude" help >/dev/null 2>&1
 check "status" bash "$ROOT/auto-claude" status >/dev/null 2>&1
 check "doctor" bash "$ROOT/auto-claude" doctor >/dev/null 2>&1
-check "help is in English" bash -c 'bash "$1" help | grep -q "^Commands:"' _ "$ROOT/auto-claude"
+check "help is in English" bash -c 'bash "$1" help | grep -q "^Settings$"' _ "$ROOT/auto-claude"
+check "version" bash -c 'bash "$1" version | grep -Eq "^auto-claude [0-9]+\.[0-9]+\.[0-9]+$"' _ "$ROOT/auto-claude"
+check "help <command> shows the command's usage" bash -c 'bash "$1" help start | grep -q "^Usage: auto-claude start"' _ "$ROOT/auto-claude"
+check "<command> --help works too" bash -c 'bash "$1" set --help | grep -q "reviewer SLOT"' _ "$ROOT/auto-claude"
+check "unknown command -> exit 1 with a hint" bash -c '! bash "$1" bogus >/dev/null 2>&1 && bash "$1" bogus 2>&1 | grep -q "auto-claude help"' _ "$ROOT/auto-claude"
+check "no command without a terminal prints help" bash -c 'bash "$1" </dev/null | grep -q "^Usage: auto-claude"' _ "$ROOT/auto-claude"
 
 echo "[3] verify.sh"
 R="$TMP/repo"; mkdir -p "$R"; cd "$R"
@@ -291,6 +296,7 @@ fi
 echo "[11] auto-claude ui (dashboard, read-only status parsing)"
 if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; then
   check "ui --help" bash -c 'bash "$1" ui --help | grep -q "Keys:"' _ "$ROOT/auto-claude"
+  check "ui --help lists the slash commands" bash -c 'bash "$1" ui --help | grep -q "/reviewer agy,codex"' _ "$ROOT/auto-claude"
   U="$AC_HOME/state/ac-uitest"; mkdir -p "$U/notes"
   echo root > "$U/base-sha"; printf '/goal Build the CSV importer\n' > "$U/prompt.txt"
   printf '#!/bin/bash\ncd /nonexistent || exit 1\nexport AC_REVIEWER=both\nexport AC_AUTO_PUSH=1\n' > "$U/launch.sh"
@@ -321,6 +327,113 @@ else
   echo "  --   node 20+ missing, skipped"
 fi
 check "doctor accepts sha1sum/systemd-inhibit alternatives" bash -c 'bash "$1" doctor | grep -Eq "^OK +(shasum|sha1sum)"' _ "$ROOT/auto-claude"
+
+echo "[12] reviewer lists and settings (auto-claude set / config, run settings)"
+cd "$TMP" || exit 1
+rc() { ( . "$ROOT/lib.sh"; "$@" ) 2>/dev/null; }
+check "reviewer list: both = agy,codex" [ "$(rc ac_reviewer_canon both)" = "agy,codex" ]
+check "reviewer list: order is kept" [ "$(rc ac_reviewer_canon 'codex agy')" = "codex,agy" ]
+check "reviewer list: unknown name fails" bash -c '! ( . "$1"; ac_reviewer_canon gemini )' _ "$ROOT/lib.sh"
+check "slot: '2 codex' appends" [ "$(rc ac_reviewer_set_slot agy 2 codex)" = "agy,codex" ]
+check "slot: '1 codex' swaps" [ "$(rc ac_reviewer_set_slot agy,codex 1 codex)" = "codex,agy" ]
+check "slot: '2 none' clears" [ "$(rc ac_reviewer_set_slot agy,codex 2 none)" = "agy" ]
+OUT="$(bash "$ROOT/auto-claude" set reviewer agy,codex --global 2>&1)"
+check "set --global writes config.env" grep -qx 'REVIEWER="agy,codex"' "$AC_HOME/config.env"
+bash "$ROOT/auto-claude" set reviewer 2 none --global >/dev/null 2>&1
+check "set reviewer 2 none --global" grep -qx 'REVIEWER="agy"' "$AC_HOME/config.env"
+bash "$ROOT/auto-claude" set reviewer gemini --global >/dev/null 2>&1
+check "set reviewer with an unknown name fails" [ $? -ne 0 ]
+check "a failed set leaves config.env alone" grep -qx 'REVIEWER="agy"' "$AC_HOME/config.env"
+bash "$ROOT/auto-claude" set auto-push maybe --global >/dev/null 2>&1
+check "set auto-push needs on/off" [ $? -ne 0 ]
+P12="$TMP/setrepo"; mkdir -p "$P12"
+bash "$ROOT/auto-claude" set auto-push on --repo "$P12" >/dev/null 2>&1
+check "set --repo writes repos/<folder>.env" grep -qx 'AUTO_PUSH="1"' "$AC_HOME/repos/setrepo.env"
+check "config lists the repo file" bash -c 'bash "$1" config | grep -q "setrepo: AUTO_PUSH=\"1\""' _ "$ROOT/auto-claude"
+bash "$ROOT/auto-claude" set reviewer none --global >/dev/null 2>&1; rm -f "$AC_HOME/repos/setrepo.env"
+# run settings: state/<session>/settings.env wins over everything and is read by the hook on each stop
+mkdir -p "$AC_HOME/state/r12"
+printf 'REVIEWER="codex"\nAUTO_PUSH="1"\n' > "$AC_HOME/state/r12/settings.env"
+OUT="$( . "$ROOT/lib.sh"; AC_REVIEWER=agy; ac_load_config; ac_load_repo_env "$P12" r12; echo "$REVIEWER $AUTO_PUSH")"
+check "run settings win over start flags and defaults" [ "$OUT" = "codex 1" ]
+rm -rf "$AC_HOME/state/r12"
+# review order follows the list
+cat > "$TMP/bin/agy" <<'EOF'
+#!/bin/bash
+echo agy >> "$(dirname "$0")/order.txt"; echo "VERDICT: OK"
+EOF
+cat > "$TMP/bin/codex" <<'EOF'
+#!/bin/bash
+case "$1" in login) exit 0 ;; esac
+o=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && o="$2"; shift; done
+echo codex >> "$(dirname "$0")/order.txt"; echo "VERDICT: OK" > "$o"
+EOF
+chmod +x "$TMP/bin/agy" "$TMP/bin/codex"
+echo change >> "$R/README.md"; rm -f "$TMP/bin/order.txt"
+PATH="$TMP/bin:$PATH" AC_REVIEWER=codex,agy bash "$ROOT/review.sh" "$R" r12b >/dev/null 2>&1
+check "REVIEWER=codex,agy: exit 0" [ $? -eq 0 ]
+check "REVIEWER=codex,agy runs codex first" [ "$(tr '\n' ' ' < "$TMP/bin/order.txt")" = "codex agy " ]
+# changing the reviewers during a run reviews the same repo state again
+mkdir -p "$AC_HOME/state/r12c"; rm -f "$TMP/bin/order.txt"
+IN12='{"session_id":"abc","cwd":"'"$R"'","stop_hook_active":false}'
+printf 'REVIEWER="agy"\n' > "$AC_HOME/state/r12c/settings.env"
+printf '%s' "$IN12" | PATH="$TMP/bin:$PATH" NOTIFY_DRYRUN=1 AC_SESSION=r12c AC_REPO="$R" bash "$ROOT/stop-hook.sh" >/dev/null
+printf '%s' "$IN12" | PATH="$TMP/bin:$PATH" NOTIFY_DRYRUN=1 AC_SESSION=r12c AC_REPO="$R" bash "$ROOT/stop-hook.sh" >/dev/null
+check "hook: same state + same reviewer is reviewed once" [ "$(grep -c . "$TMP/bin/order.txt")" -eq 1 ]
+printf 'REVIEWER="agy,codex"\n' > "$AC_HOME/state/r12c/settings.env"
+printf '%s' "$IN12" | PATH="$TMP/bin:$PATH" NOTIFY_DRYRUN=1 AC_SESSION=r12c AC_REPO="$R" bash "$ROOT/stop-hook.sh" >/dev/null
+check "hook: a reviewer change from the run settings reviews again" [ "$(tr '\n' ' ' < "$TMP/bin/order.txt")" = "agy agy codex " ]
+git -C "$R" checkout -q README.md 2>/dev/null || true
+
+if command -v tmux >/dev/null 2>&1; then
+  export NOTIFY_DRYRUN=1
+  S12="$TMP/runrepo"; mkdir -p "$S12"
+  git -C "$S12" init -q -b feature; git -C "$S12" config user.email t@example.com; git -C "$S12" config user.name t
+  echo x > "$S12/a.txt"; git -C "$S12" add a.txt; git -C "$S12" commit -qm x
+  printf '#!/bin/bash\ncat > "%s/claude-input.txt"\n' "$TMP" > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
+  ( cd "$S12" && PATH="$TMP/bin:$PATH" bash "$ROOT/auto-claude" start --goal "selftest" --reviewer both --name selftest12 >/dev/null 2>&1 )
+  check "start without a repo argument uses the current folder" [ "$(cat "$AC_HOME/state/ac-selftest12/repo" 2>/dev/null)" = "$(cd "$S12" && pwd -P)" ]
+  check "start --reviewer is stored as a run setting" grep -qx 'REVIEWER="agy,codex"' "$AC_HOME/state/ac-selftest12/settings.env"
+  OUT="$(bash "$ROOT/auto-claude" set reviewer 2 none --session selftest12 2>&1)"
+  check "set --session changes the running run" grep -qx 'REVIEWER="agy"' "$AC_HOME/state/ac-selftest12/settings.env"
+  check "set --session also saves the repo default" grep -qx 'REVIEWER="agy"' "$AC_HOME/repos/runrepo.env"
+  bash "$ROOT/auto-claude" set auto-push on --session ac-selftest12 --run-only >/dev/null 2>&1
+  check "--run-only leaves the repo default alone" bash -c '! grep -q AUTO_PUSH "$1"' _ "$AC_HOME/repos/runrepo.env"
+  check "status shows the run's reviewer and auto-push" bash -c 'bash "$1" status | grep -q "Reviewer: agy   Auto-push: on"' _ "$ROOT/auto-claude"
+  bash "$ROOT/auto-claude" send selftest12 "hello from send" >/dev/null 2>&1
+  sleep 1
+  check "send types into the run" grep -q 'hello from send' "$TMP/claude-input.txt"
+  if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; then
+    OUT="$(bash "$ROOT/auto-claude" ui selftest12 --exec "/reviewer 1 codex" 2>&1)"
+    check "ui /reviewer 1 codex sets slot 1" grep -qx 'REVIEWER="codex"' "$AC_HOME/state/ac-selftest12/settings.env"
+    bash "$ROOT/auto-claude" ui selftest12 --exec "/reviewer agy,codex" >/dev/null 2>&1
+    check "ui /reviewer agy,codex sets both" grep -qx 'REVIEWER="agy,codex"' "$AC_HOME/state/ac-selftest12/settings.env"
+    bash "$ROOT/auto-claude" ui selftest12 --exec "/auto-push off" >/dev/null 2>&1
+    check "ui /auto-push off" grep -qx 'AUTO_PUSH="0"' "$AC_HOME/state/ac-selftest12/settings.env"
+    bash "$ROOT/auto-claude" ui selftest12 --exec "/auto-push" >/dev/null 2>&1
+    check "ui /auto-push without a value toggles" grep -qx 'AUTO_PUSH="1"' "$AC_HOME/state/ac-selftest12/settings.env"
+    check "ui --status shows the changed reviewer" bash -c 'bash "$1" ui --status selftest12 | grep -q "^review: *none"' _ "$ROOT/auto-claude"
+    bash "$ROOT/auto-claude" ui selftest12 --exec "/rev none" >/dev/null 2>&1
+    check "ui: an unambiguous prefix works (/rev none)" grep -qx 'REVIEWER="none"' "$AC_HOME/state/ac-selftest12/settings.env"
+    OUT="$(bash "$ROOT/auto-claude" ui selftest12 --exec "/compact" 2>&1)"
+    check "ui: unknown /command explains // for Claude's own commands" grep -q '//compact' <<<"$OUT"
+    bash "$ROOT/auto-claude" ui selftest12 --exec "//compact" >/dev/null 2>&1
+    bash "$ROOT/auto-claude" ui selftest12 --exec "plain text for claude" >/dev/null 2>&1
+    sleep 1
+    check "ui: //compact sends /compact to Claude" grep -qx '/compact' "$TMP/claude-input.txt"
+    check "ui: plain text goes to Claude" grep -q 'plain text for claude' "$TMP/claude-input.txt"
+    check "ui /help lists the commands" bash -c 'bash "$1" ui selftest12 --exec /help | grep -q "/reviewer \[slot\]"' _ "$ROOT/auto-claude"
+    bash "$ROOT/auto-claude" ui selftest12 --exec "/stop after-milestone" >/dev/null 2>&1
+    check "ui /stop after-milestone records the request" [ -f "$AC_HOME/state/ac-selftest12/stop-requested" ]
+    bash "$ROOT/auto-claude" ui selftest12 --exec "/stop" >/dev/null 2>&1
+    check "ui /stop (confirmed by --exec) ends the run" bash -c '! tmux has-session -t ac-selftest12 2>/dev/null' _
+  fi
+  bash "$ROOT/auto-claude" stop selftest12 >/dev/null 2>&1
+  rm -f "$AC_HOME/repos/runrepo.env"
+  unset NOTIFY_DRYRUN
+else
+  echo "  --   tmux missing, skipped"
+fi
 
 echo
 echo "Result: $PASS ok, $FAILN failed"

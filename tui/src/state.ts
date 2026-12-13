@@ -1,5 +1,6 @@
 // state.ts - reads what the auto-claude Bash scripts leave in ~/.auto-claude/state/<session>/.
-// Read-only: the UI never writes into the state directory, so it cannot influence the hook.
+// The UI never writes the hook's counters, fingerprints or logs. Settings changes (/reviewer, /auto-push)
+// go through the auto-claude CLI, which writes state/<session>/settings.env.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -109,7 +110,7 @@ function unquote(s: string): string {
 export function loadMeta(session: string): SessionMeta {
 	const sd = join(STATE_ROOT, session);
 	const launch = readText(join(sd, 'launch.sh'));
-	let repo = run('tmux', ['display-message', '-p', '-t', session, '#{session_path}'])?.trim() || undefined;
+	let repo = readText(join(sd, 'repo')).trim() || run('tmux', ['display-message', '-p', '-t', session, '#{session_path}'])?.trim() || undefined;
 	if (!repo) {
 		const m = launch.match(/^cd (.+) \|\| exit 1$/m);
 		if (m) repo = unquote(m[1]);
@@ -136,8 +137,8 @@ export function loadMeta(session: string): SessionMeta {
 				'bash',
 				[
 					'-c',
-					'. "$1" || exit 1; ac_load_config; if [ -n "$2" ] && [ -d "$2" ]; then ac_load_repo_env "$2" "$3"; fi; ' +
-						'printf "%s\\n" "$REVIEWER" "$AUTO_PUSH" "$MAX_HOOK_BLOCKS" "$MAX_REVIEW_BLOCKS"',
+					'. "$1" || exit 1; ac_load_config; if [ -n "$2" ] && [ -d "$2" ]; then ac_load_repo_env "$2" "$3"; else ac_apply_session_settings "$3"; fi; ' +
+						'printf "%s\\n" "$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")" "$AUTO_PUSH" "$MAX_HOOK_BLOCKS" "$MAX_REVIEW_BLOCKS"',
 					'_',
 					lib,
 					repo || '',

@@ -15,37 +15,109 @@ HERE="$(cd "$(dirname "$SRC")" && pwd)"
 ac_load_config
 
 die() { echo "Error: $*" >&2; exit 1; }
+onoff() { if [ "${1:-0}" = "1" ]; then echo on; else echo off; fi; }
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' is missing. $2"; }
 
 usage() {
-  cat <<'EOF'
-auto-claude - run Claude Code autonomously, with checks and monitoring
+  cat <<EOF
+auto-claude $AC_VERSION - run Claude Code autonomously, with checks, reviewers and monitoring
 
-Commands:
-  init <dir> ["short idea"] [--template] [--no-commit] [--force]
-        Prepares a new project: creates <dir> and docs/, runs git init -b main if needed, adds a neutral
-        .gitignore (never overwrites an existing one) and creates docs/PLAN.md via a short interactive
-        planning interview with Claude Code (you answer its questions). --template writes an offline
-        template instead. Commits .gitignore and docs/PLAN.md unless --no-commit. Existing docs/PLAN.md
-        is never overwritten unless --force is given.
-  start <repo> [--goal "text"] [--plan docs/PLAN.md] [--push] [--reviewer agy|codex|both|none] [--name NAME]
-        Starts a tmux session (ac-<folder>) with Claude Code, the Stop hook (verify.sh) and the watchdog.
-        At least --goal or --plan is required.
-  attach [name]     Attach to the running session (detach: Ctrl+B, then D)
-  ui [name]         Dashboard in one terminal: live Claude pane, checks, reviews, push/CI, watchdog (needs Node 20+)
-  status            Running sessions, last check, watchdog, settings
+Usage: auto-claude [command] [args]     (no command in a terminal: opens the dashboard)
+
+Run
+  init <dir> ["idea"]       Set up a new project and plan it with Claude (docs/PLAN.md)
+  start [repo] --plan F     Start a run in tmux (repo defaults to the current folder)
+       [--goal "text"] [--reviewer LIST] [--push] [--name NAME]
   stop [name] [--after-milestone]
-                    Stop right away: ends the session, its watchdog and any check/reviewer still running
-                    (uncommitted changes stay in the working tree). --after-milestone asks Claude to finish
-                    and commit the current milestone; the run then ends once the checks and the review pass.
-                    A run does not end by itself when the goal is reached; the watchdog tells you when it looks finished.
-  test-notify       Send a test notification (macOS notification + ntfy if a topic is set)
-  ntfy-topic        Show the subscription topic for the ntfy app (run only in your own terminal!)
-  doctor            Check requirements (tmux, claude, gh, agy, codex ...)
-  help              Show this help
+                            Stop now, or once Claude has finished and committed the current milestone
+  send [name] <text>        Type a message (or a Claude slash command) into the run
 
-Settings: ~/.auto-claude/config.env  |  Docs: ~/.auto-claude/README.md
+Watch
+  ui [name]                 Dashboard: live Claude pane, checks, reviews, push/CI, watchdog, slash commands
+  status                    Running runs and their settings
+  attach [name]             Attach to the tmux session (detach: Ctrl+B, then D)
+
+Settings
+  set reviewer [SLOT] NAME  Reviewers: agy, codex, a list (agy,codex), both or none; SLOT 1/2 sets one slot
+  set auto-push on|off      Push (never --force, never main/master) + wait for CI after checks and review
+       [--session NAME | --repo DIR | --global] [--run-only]
+  config                    Show the settings files and their values
+
+Setup
+  doctor                    Check requirements (tmux, claude, gh, agy, codex, node ...)
+  test-notify               Send a test notification (desktop + ntfy if a topic is set)
+  ntfy-topic                Show the ntfy topic to subscribe to (only in your own terminal!)
+  version                   Print the version
+  help [command]            This help, or details for one command
+
+Settings: $AC_HOME/config.env  |  Docs: https://github.com/ayhancolakoglu/auto-claude#readme
 EOF
+}
+
+help_for() { # <command>: detailed help for one command
+  case "$1" in
+    init) cat <<'EOF'
+Usage: auto-claude init <dir> ["short idea"] [--template] [--no-commit] [--force]
+
+Prepares a new project: creates <dir> and docs/, runs git init -b main if needed, adds a neutral
+.gitignore (never overwrites an existing one) and creates docs/PLAN.md via a short interactive
+planning interview with Claude Code (you answer its questions).
+  --template    write an offline plan template instead of asking Claude
+  --no-commit   do not commit .gitignore and docs/PLAN.md
+  --force       overwrite an existing docs/PLAN.md
+EOF
+    ;;
+    start) cat <<'EOF'
+Usage: auto-claude start [repo] [--plan FILE] [--goal "text"] [--reviewer LIST] [--push] [--name NAME]
+
+Starts Claude Code in a tmux session (ac-<folder>) with the Stop hook (checks, reviewers, push) and the
+watchdog. repo defaults to the current folder. At least --plan or --goal is required.
+  --plan FILE       work through this plan (relative to the repo), e.g. docs/PLAN.md
+  --goal "text"     the goal for /goal (with --plan: added to it)
+  --reviewer LIST   agy | codex | both | none | an ordered list such as codex,agy
+  --push            push after checks and review pass, then wait for CI (never --force, never main/master)
+  --name NAME       session name instead of the folder name
+Examples:
+  auto-claude start --plan docs/PLAN.md
+  auto-claude start ~/Projects/app --goal "All tests green" --reviewer agy,codex --push
+EOF
+    ;;
+    stop) cat <<'EOF'
+Usage: auto-claude stop [name] [--after-milestone]
+
+Without options: stops right away. Ends the session, its watchdog and any check, reviewer or push still
+running. Uncommitted changes stay in the working tree.
+  --after-milestone   ask Claude to finish and commit the current milestone; the run ends by itself once
+                      the checks and the review pass
+The name is optional while only one run is active.
+EOF
+    ;;
+    send) cat <<'EOF'
+Usage: auto-claude send [name] <text>
+
+Types <text> into Claude's prompt in the run and presses Enter. Works for messages and for Claude Code's
+own slash commands, e.g.: auto-claude send "/compact". With several runs, give the name first.
+EOF
+    ;;
+    set) cat <<'EOF'
+Usage: auto-claude set <setting> <value...> [--session NAME | --repo DIR | --global] [--run-only]
+
+Settings:
+  reviewer NAME|LIST        agy, codex, both, none, or an ordered list: agy,codex  codex,agy
+  reviewer SLOT NAME|none   set or clear one slot: "reviewer 1 agy", "reviewer 2 codex", "reviewer 2 none"
+  auto-push on|off
+
+Where it is saved:
+  (default)        the running run, if exactly one is active, else the global default
+  --session NAME   a running run: applies from its next check on, and is also saved as the default for
+                   that repo (~/.auto-claude/repos/<folder>.env) unless --run-only is given
+  --repo DIR       the default for one repo (~/.auto-claude/repos/<folder>.env)
+  --global         the global default (~/.auto-claude/config.env)
+EOF
+    ;;
+    ui) bash "$0" ui --help ;;
+    *) usage ;;
+  esac
 }
 
 session_of() { # name -> tmux session
@@ -69,34 +141,39 @@ watchdog_pid_alive() { # <state-dir>
 }
 
 cmd_start() {
-  [ $# -ge 1 ] || { usage; exit 1; }
-  local repo_arg="$1" goal="" plan="" push="" reviewer="" name=""
-  shift
+  local repo_arg="" goal="" plan="" push="" reviewer="" name=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --goal|--plan|--reviewer|--name)
-        [ $# -ge 2 ] || die "$1 requires a value"
+        [ $# -ge 2 ] || die "$1 requires a value (see: auto-claude help start)"
         case "$1" in --goal) goal="$2" ;; --plan) plan="$2" ;; --reviewer) reviewer="$2" ;; --name) name="$2" ;; esac
         shift 2 ;;
       --push) push=1; shift ;;
-      *) die "unknown option: $1" ;;
+      --no-push) push=0; shift ;;
+      -h|--help) help_for start; return 0 ;;
+      -*) die "unknown option: $1 (see: auto-claude help start)" ;;
+      *) [ -z "$repo_arg" ] || die "unexpected argument: $1 (see: auto-claude help start)"; repo_arg="$1"; shift ;;
     esac
   done
+  [ -n "$repo_arg" ] || repo_arg="."
   need tmux "Install it with: brew install tmux"
   need claude "Install Claude Code: https://code.claude.com"
   local repo
   repo="$(cd "$repo_arg" 2>/dev/null && pwd -P)" || die "directory not found: $repo_arg"
   git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$repo is not a Git repo."
   if [ -n "$reviewer" ]; then
-    case "$reviewer" in agy|codex|both|none) ;; *) die "--reviewer: agy|codex|both|none" ;; esac
+    reviewer="$(ac_reviewer_canon "$reviewer")" || die "--reviewer: use agy, codex, both, none or a list such as agy,codex"
     export AC_REVIEWER="$reviewer"
   fi
-  if [ -n "$push" ]; then export AC_AUTO_PUSH=1; fi
+  if [ -n "$push" ]; then export AC_AUTO_PUSH="$push"; fi
   ac_load_repo_env "$repo"
   if [ -n "$plan" ]; then
     case "$plan" in /*) [ -f "$plan" ] || die "plan not found: $plan" ;; *) [ -f "$repo/$plan" ] || die "plan not found: $repo/$plan" ;; esac
   fi
-  [ -n "$goal" ] || [ -n "$plan" ] || die "please provide --goal \"...\" or --plan <file>."
+  if [ -z "$goal" ] && [ -z "$plan" ]; then
+    if [ -f "$repo/docs/PLAN.md" ]; then die "please provide --plan docs/PLAN.md or --goal \"...\"."; fi
+    die "please provide --goal \"...\" or --plan <file> (no docs/PLAN.md yet? create one with: auto-claude init $repo_arg)."
+  fi
   local s sd
   s="$(session_of "${name:-$(basename "$repo")}")"
   sd="$AC_STATE_ROOT/$s"
@@ -108,7 +185,11 @@ cmd_start() {
   mkdir -p "$sd/notes"
   rm -f "$sd"/hook-blocks "$sd"/review-blocks "$sd"/last-ok-fp "$sd"/last-review-fp "$sd"/last-review-result \
         "$sd"/last-push-fp "$sd"/last-notified-fp "$sd"/watchdog.pid \
-        "$sd"/stop-requested "$sd"/stop-commit-blocks "$sd"/stop-notified
+        "$sd"/stop-requested "$sd"/stop-commit-blocks "$sd"/stop-notified "$sd"/last-review-reviewer "$sd"/settings.env
+  printf '%s\n' "$repo" > "$sd/repo"
+  # Run-level settings from the command line; "auto-claude set" / the dashboard change them during the run
+  if [ -n "${AC_REVIEWER:-}" ]; then ac_set_env_value "$sd/settings.env" REVIEWER "$AC_REVIEWER"; fi
+  if [ -n "${AC_AUTO_PUSH:-}" ]; then ac_set_env_value "$sd/settings.env" AUTO_PUSH "$AC_AUTO_PUSH"; fi
   # Session base: checks and reviews cover everything since this commit ("root" = no commits yet)
   git -C "$repo" rev-parse --verify -q HEAD > "$sd/base-sha" 2>/dev/null || echo root > "$sd/base-sha"
 
@@ -169,8 +250,8 @@ EOF
   bash "$HERE/notify.sh" "auto-claude started" "$s: $(basename "$repo")" || true
   echo "Started: $s  (repo: $repo)"
   echo "  Goal:      /goal $goal_text"
-  echo "  Reviewer:  ${AC_REVIEWER:-$REVIEWER}   Auto-push: ${AC_AUTO_PUSH:-$AUTO_PUSH}   Mode: $PERMISSION_MODE"
-  echo "  Watch:     auto-claude attach $s      (detach: Ctrl+B, then D)"
+  echo "  Reviewer:  $(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")   Auto-push: $(onoff "$AUTO_PUSH")   Mode: $PERMISSION_MODE"
+  echo "  Watch:     auto-claude ui $s      (or: auto-claude attach $s, detach: Ctrl+B, then D)"
   echo "  Stop:      auto-claude stop $s"
 }
 
@@ -188,24 +269,161 @@ cmd_ui() {
   major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
   [ "$major" -ge 20 ] 2>/dev/null || die "the dashboard needs Node.js 20 or newer (found $(node --version 2>/dev/null))."
   [ -f "$HERE/tui/dist/auto-claude-ui.mjs" ] || die "tui/dist/auto-claude-ui.mjs is missing. Run install.sh again or 'git pull' in your auto-claude clone."
-  AC_HOME="$AC_HOME" AC_LIB="$HERE/lib.sh" exec node "$HERE/tui/dist/auto-claude-ui.mjs" "$@"
+  AC_HOME="$AC_HOME" AC_LIB="$HERE/lib.sh" AC_CLI="$HERE/auto-claude" exec node "$HERE/tui/dist/auto-claude-ui.mjs" "$@"
+}
+
+session_repo() { # <session>: the repo of a run
+  local r
+  r="$(cat "$AC_STATE_ROOT/$1/repo" 2>/dev/null || true)"
+  [ -n "$r" ] || r="$(tmux display-message -p -t "$1" '#{session_path}' 2>/dev/null || true)"
+  printf '%s\n' "$r"
+}
+
+# effective_settings <session|""> <repo|"">: prints REVIEWER and AUTO_PUSH as the hook of that run sees them
+# (config.env < repo settings < run settings). Without a session: what a new run in <repo> would get.
+effective_settings() {
+  ( unset AC_REVIEWER AC_AUTO_PUSH
+    ac_load_config
+    if [ -n "$2" ] && [ -d "$2" ]; then ac_load_repo_env "$2" "$1"; else ac_apply_session_settings "$1"; fi
+    printf '%s\n%s\n' "$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")" "$AUTO_PUSH" )
 }
 
 cmd_status() {
-  echo "Settings: Reviewer=$REVIEWER  Auto-push=$AUTO_PUSH  Mode=$PERMISSION_MODE  ntfy=$([ -n "$NTFY_TOPIC" ] && echo on || echo off)"
+  echo "Defaults: reviewer=$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")  auto-push=$(onoff "$AUTO_PUSH")  mode=$PERMISSION_MODE  ntfy=$([ -n "$NTFY_TOPIC" ] && echo on || echo off)"
   if ! command -v tmux >/dev/null 2>&1; then echo "tmux is missing (brew install tmux)."; return 0; fi
-  local s sd
+  local s sd repo eff
   local any=0
   for s in $(list_sessions); do
     any=1; sd="$AC_STATE_ROOT/$s"
-    echo "- $s"
+    repo="$(session_repo "$s")"
+    eff="$(effective_settings "$s" "$repo")"
+    echo "- $s  ($repo)"
+    echo "    Reviewer: $(printf '%s\n' "$eff" | sed -n 1p)   Auto-push: $(onoff "$(printf '%s\n' "$eff" | sed -n 2p)")"
     if watchdog_pid_alive "$sd"; then echo "    Watchdog: running"; else echo "    Watchdog: OFF"; fi
     if [ -f "$sd/last-verify.log" ]; then echo "    Last check: $(grep -E '^RESULT' "$sd/last-verify.log" | tail -n 1) ($(date -r "$sd/last-verify.log" '+%Y-%m-%d %H:%M'))"; else echo "    Last check: none yet"; fi
     echo "    Hook blocks: $(cat "$sd/hook-blocks" 2>/dev/null || echo 0)/$MAX_HOOK_BLOCKS"
     [ -f "$sd/stop-requested" ] && echo "    Stop after milestone: requested $(cat "$sd/stop-requested")"
     [ -f "$sd/notes/assumptions.md" ] && echo "    Assumptions log: $sd/notes/assumptions.md"
   done
-  [ "$any" -eq 1 ] || echo "No auto-claude session is running."
+  [ "$any" -eq 1 ] || echo "No auto-claude run is active. Start one with: auto-claude start --plan docs/PLAN.md"
+}
+
+cmd_set() {
+  local key="" scope="" target="" runonly=0 vals=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --session|--repo)
+        [ $# -ge 2 ] || die "$1 requires a value (see: auto-claude help set)"
+        [ -z "$scope" ] || die "use only one of --session, --repo, --global"
+        scope="${1#--}"; target="$2"; shift 2; continue ;;
+      --global) [ -z "$scope" ] || die "use only one of --session, --repo, --global"; scope=global ;;
+      --run-only) runonly=1 ;;
+      -h|--help) help_for set; return 0 ;;
+      -*) die "unknown option: $1 (see: auto-claude help set)" ;;
+      *) if [ -z "$key" ]; then key="$1"; else vals="$vals $1"; fi ;;
+    esac
+    shift
+  done
+  vals="${vals# }"
+  case "$key" in
+    reviewer|reviewers) key=REVIEWER ;;
+    auto-push|autopush|push) key=AUTO_PUSH ;;
+    '') help_for set; exit 1 ;;
+    *) die "unknown setting: $key (reviewer, auto-push)" ;;
+  esac
+  [ -n "$vals" ] || die "missing value (see: auto-claude help set)"
+
+  # Where to save it
+  local s="" repo="" n running
+  if [ -z "$scope" ]; then
+    running="$(list_sessions)"
+    n="$(printf '%s' "$running" | grep -c . || true)"
+    if [ "$n" -eq 1 ]; then scope=session; target="$running"
+    elif [ "$n" -gt 1 ]; then die "several runs are active ($(printf '%s' "$running" | tr '\n' ' ')): add --session NAME, or --global for the default."
+    else scope=global; fi
+  fi
+  case "$scope" in
+    session)
+      s="$(session_of "$target")"
+      [ -d "$AC_STATE_ROOT/$s" ] || tmux has-session -t "$s" 2>/dev/null || die "no run named $s (see: auto-claude status)."
+      repo="$(session_repo "$s")" ;;
+    repo)
+      if [ -d "$target" ]; then repo="$(cd "$target" && pwd -P)"; else repo="$target"; fi ;;
+    global) [ "$runonly" -eq 0 ] || die "--run-only only goes with a run (--session)." ;;
+  esac
+  [ "$scope" = session ] || [ "$runonly" -eq 0 ] || die "--run-only only goes with a run (--session)."
+
+  # The current value in that scope (for "reviewer 2 codex")
+  local cur value
+  case "$scope" in
+    session) cur="$(effective_settings "$s" "$repo" | sed -n 1p)" ;;
+    repo) cur="$(effective_settings "" "$repo" | sed -n 1p)"
+          [ -d "$repo" ] || cur="$( (unset AC_REVIEWER; ac_load_config; ac_read_env_file "$AC_HOME/repos/$(basename "$repo").env" REVIEWER; echo "$REVIEWER") )" ;;
+    global) cur="$( (unset AC_REVIEWER; ac_load_config; echo "$REVIEWER") )" ;;
+  esac
+  if [ "$key" = REVIEWER ]; then
+    set -- $vals
+    if [ $# -eq 2 ] && case "$1" in *[!0-9]*) false ;; *) true ;; esac; then
+      value="$(ac_reviewer_set_slot "$cur" "$1" "$2")" || die "invalid reviewer: $2 (agy, codex or none)"
+    elif [ $# -ge 1 ]; then
+      value="$(ac_reviewer_canon "$vals")" || die "invalid reviewer: $vals (agy, codex, both, none or a list such as agy,codex)"
+    fi
+  else
+    value="$(ac_bool "$vals")" || die "auto-push: use on or off"
+  fi
+
+  local label shown repofile
+  if [ "$key" = REVIEWER ]; then label="Reviewer"; shown="$value"; else label="Auto-push"; shown="$(onoff "$value")"; fi
+  case "$scope" in
+    global)
+      [ -f "$AC_HOME/config.env" ] || { mkdir -p "$AC_HOME"; : > "$AC_HOME/config.env"; chmod 600 "$AC_HOME/config.env"; }
+      ac_set_env_value "$AC_HOME/config.env" "$key" "$value"
+      echo "$label: $shown (default for new runs, saved in $AC_HOME/config.env)" ;;
+    repo)
+      repofile="$(ac_repo_env_file "$repo")"
+      ac_set_env_value "$repofile" "$key" "$value"
+      echo "$label: $shown for $(basename "$repo") (saved in $repofile)" ;;
+    session)
+      ac_set_env_value "$AC_STATE_ROOT/$s/settings.env" "$key" "$value"
+      printf '%s %s\n' "$(ac_now)" "Setting changed: $label $shown" >> "$AC_STATE_ROOT/$s/watchdog.log"
+      echo "$label: $shown for $s (applies from its next check on)"
+      if [ "$runonly" -eq 0 ] && [ -n "$repo" ]; then
+        repofile="$(ac_repo_env_file "$repo")"
+        ac_set_env_value "$repofile" "$key" "$value"
+        echo "  also saved as the default for $(basename "$repo") ($repofile)"
+      fi ;;
+  esac
+}
+
+cmd_config() {
+  local f
+  echo "Global defaults: $AC_HOME/config.env$([ -f "$AC_HOME/config.env" ] || echo ' (missing, run install.sh)')"
+  echo "  reviewer=$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")  auto-push=$(onoff "$AUTO_PUSH")  mode=$PERMISSION_MODE  ntfy=$([ -n "$NTFY_TOPIC" ] && echo on || echo off)"
+  echo "  watchdog every ${WATCHDOG_INTERVAL}s, stall after ${STALL_MINUTES} min, max ${MAX_HOOK_BLOCKS} check / ${MAX_REVIEW_BLOCKS} review blocks, reviewer timeout ${REVIEW_TIMEOUT}s"
+  echo "Per-repo defaults: $AC_HOME/repos/<folder>.env (and <repo>/.auto-claude.env)"
+  for f in "$AC_HOME"/repos/*.env; do
+    [ -f "$f" ] || continue
+    echo "  $(basename "$f" .env): $(grep -E '^[A-Z_]+=' "$f" | grep -Ev '^(VERIFY_CMD|ALLOW_REGEX|FORBIDDEN_REGEX)=' | tr '\n' ' ')$(grep -qE '^(VERIFY_CMD|ALLOW_REGEX|FORBIDDEN_REGEX)=' "$f" && echo '+ check rules')"
+  done
+  echo "Change with: auto-claude set reviewer agy,codex | set auto-push on  [--global | --repo DIR | --session NAME]"
+}
+
+cmd_send() {
+  need tmux "brew install tmux"
+  local s
+  case "${1:-}" in
+    '') die "nothing to send (see: auto-claude help send)" ;;
+    -h|--help) help_for send; return 0 ;;
+  esac
+  # The first word is a run name only if such a run exists; otherwise everything is the message
+  if [ $# -ge 2 ] && tmux has-session -t "$(session_of "$1")" 2>/dev/null; then s="$(session_of "$1")"; shift
+  else s="$(pick_session "")"; fi
+  tmux has-session -t "$s" 2>/dev/null || die "run $s is not active."
+  local text="$*"
+  tmux send-keys -t "$s" -l "$text"
+  sleep 0.5
+  tmux send-keys -t "$s" Enter
+  echo "Sent to $s."
 }
 
 proc_tree() { # <pid>: prints the pid and all its descendants
@@ -222,7 +440,8 @@ cmd_stop() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --after-milestone) after=1 ;;
-      -*) die "unknown option: $1" ;;
+      -h|--help) help_for stop; return 0 ;;
+      -*) die "unknown option: $1 (see: auto-claude help stop)" ;;
       *) [ -z "$name" ] || die "unexpected argument: $1"; name="$1" ;;
     esac
     shift
@@ -353,7 +572,7 @@ cmd_init() {
       --template) template=1 ;;
       --no-commit) nocommit=1 ;;
       --force) force=1 ;;
-      -h|--help) usage; return 0 ;;
+      -h|--help) help_for init; return 0 ;;
       --*) init_usage_error "unknown option: $1" ;;
       *)
         if [ -z "$dir_arg" ]; then dir_arg="$1"
@@ -469,17 +688,30 @@ Please follow these steps:
   echo "  auto-claude start $(printf '%q' "$dir_arg") --plan docs/PLAN.md --reviewer both"
 }
 
-case "${1:-help}" in
+if [ $# -eq 0 ]; then
+  # Like "claude": without a command, open the dashboard in a terminal (help everywhere else)
+  if [ -t 0 ] && [ -t 1 ] && command -v node >/dev/null 2>&1 \
+     && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 20 ] 2>/dev/null \
+     && [ -f "$HERE/tui/dist/auto-claude-ui.mjs" ]; then
+    cmd_ui
+  fi
+  usage; exit 0
+fi
+case "$1" in
   init) shift; cmd_init "$@" ;;
   start) shift; cmd_start "$@" ;;
-  attach) shift; cmd_attach "$@" ;;
+  attach) shift; [ "${1:-}" != "--help" ] || { usage; exit 0; }; cmd_attach "$@" ;;
   ui) shift; cmd_ui "$@" ;;
   status) cmd_status ;;
   stop) shift; cmd_stop "$@" ;;
-  test-notify) bash "$HERE/notify.sh" "auto-claude test" "If you can read this, notifications work." && echo "Test notification sent (macOS$([ -n "$NTFY_TOPIC" ] && echo ' + ntfy'))." ;;
+  send) shift; cmd_send "$@" ;;
+  set) shift; cmd_set "$@" ;;
+  config|settings) cmd_config ;;
+  test-notify) bash "$HERE/notify.sh" "auto-claude test" "If you can read this, notifications work." && echo "Test notification sent (desktop$([ -n "$NTFY_TOPIC" ] && echo ' + ntfy'))." ;;
   ntfy-topic)
     if [ -n "$NTFY_TOPIC" ]; then echo "Subscribe to this topic in the ntfy app: $NTFY_TOPIC  (server ntfy.sh)"; else echo "No NTFY_TOPIC set in $AC_HOME/config.env."; fi ;;
   doctor) cmd_doctor ;;
-  help|-h|--help) usage ;;
-  *) echo "Unknown command: $1" >&2; usage; exit 1 ;;
+  version|-v|--version) echo "auto-claude $AC_VERSION" ;;
+  help|-h|--help) if [ -n "${2:-}" ]; then help_for "$2"; else usage; fi ;;
+  *) echo "Unknown command: $1" >&2; echo "Run 'auto-claude help' for the list of commands." >&2; exit 1 ;;
 esac
