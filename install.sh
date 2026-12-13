@@ -1,16 +1,29 @@
 #!/bin/bash
 # install.sh - symlinks this repo into ~/.auto-claude and ~/.local/bin/auto-claude.
 # Usage: ./install.sh [--no-topic]    (--no-topic: do not generate a random ntfy topic)
+#        ./install.sh --uninstall      (removes the symlinks; keeps config.env and state/)
 # Idempotent: an existing config.env and state/ are left untouched.
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 AC_HOME="${AC_HOME:-$HOME/.auto-claude}"
 BIN="$HOME/.local/bin"
+FILES="auto-claude lib.sh notify.sh verify.sh stop-hook.sh review.sh watchdog.sh"
 MAKE_TOPIC=1
-[ "${1:-}" = "--no-topic" ] && MAKE_TOPIC=0
+case "${1:-}" in
+  --no-topic) MAKE_TOPIC=0 ;;
+  --uninstall)
+    for f in $FILES README.md; do [ -L "$AC_HOME/$f" ] && rm -f "$AC_HOME/$f"; done
+    [ -L "$BIN/auto-claude" ] && rm -f "$BIN/auto-claude"
+    rm -f "$AC_HOME/hook-settings.json"
+    echo "Uninstalled. Your settings and run data are still in $AC_HOME (delete it with: rm -r $AC_HOME)."
+    exit 0 ;;
+  '') ;;
+  -h|--help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "Unknown option: $1 (use --no-topic or --uninstall)" >&2; exit 1 ;;
+esac
 
 mkdir -p "$AC_HOME/state" "$AC_HOME/repos" "$BIN"
-for f in auto-claude lib.sh notify.sh verify.sh stop-hook.sh review.sh watchdog.sh; do
+for f in $FILES; do
   chmod +x "$REPO_DIR/$f"
   ln -sfn "$REPO_DIR/$f" "$AC_HOME/$f"
 done
@@ -40,4 +53,5 @@ if [ -n "${ZSH_VERSION:-}" ] || [ "$(basename "${SHELL:-}")" = "zsh" ]; then
     echo "Added a PATH line to ~/.zshrc - open a new terminal."
   fi
 fi
-echo "Installed. Check with: auto-claude doctor"
+echo "Installed auto-claude. Next: auto-claude doctor   (then: auto-claude help)"
+case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: $BIN is not on your PATH yet - open a new terminal or add it to your shell profile." ;; esac

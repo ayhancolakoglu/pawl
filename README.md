@@ -1,5 +1,8 @@
 # auto-claude
 
+[![CI](https://github.com/ayhancolakoglu/auto-claude/actions/workflows/ci.yml/badge.svg)](https://github.com/ayhancolakoglu/auto-claude/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Let [Claude Code](https://code.claude.com) keep working on your Mac (or Linux machine) **autonomously, with checks and monitoring**, at no extra cost beyond your existing subscription. A small Bash setup that combines Claude Code's own building blocks (`/goal`, Stop hook, auto mode) with hard quality gates, a watchdog and optional second reviewers (Gemini "agy", OpenAI "codex").
 
 > Independent community project, not affiliated with Anthropic, OpenAI or Google. Use at your own risk (see [Security & privacy](#security--privacy)).
@@ -50,26 +53,41 @@ flowchart TD
 ## Installation
 
 ```bash
-git clone <this-repo> ~/Projects/auto-claude
+git clone https://github.com/ayhancolakoglu/auto-claude.git ~/Projects/auto-claude
 cd ~/Projects/auto-claude
 ./install.sh          # creates symlinks in ~/.auto-claude and ~/.local/bin
 auto-claude doctor    # checks requirements
 ```
 
-`install.sh` is idempotent, never overwrites your `config.env`, and generates a random ntfy topic on first run (`--no-topic` disables this). Changes in the Git checkout take effect immediately because everything is symlinked.
+`install.sh` is idempotent, never overwrites your `config.env`, and generates a random ntfy topic on first run (`--no-topic` disables this). Changes in the Git checkout take effect immediately because everything is symlinked, so **updating is `git pull`**.
 
 ## Quick start
 
 ```bash
-# Work through a plan
-auto-claude start ~/Projects/my-project --plan docs/PLAN.md
+auto-claude init ~/Projects/my-project "A small CSV checker"   # plan it with Claude -> docs/PLAN.md
+cd ~/Projects/my-project
+auto-claude start --plan docs/PLAN.md --reviewer agy,codex      # start the run (repo = current folder)
+auto-claude                                                     # open the dashboard
+```
 
-# Custom goal, with second reviewers and automatic push (never --force, never on main/master)
+Everything else can be done from the dashboard's prompt: type a message for Claude, or a command:
+
+```
+› /reviewer 2 codex         second reviewer slot -> codex (from the next check on)
+› /auto-push on             push + wait for CI once checks and review pass
+› /stop after-milestone     finish and commit the current milestone, then end
+› /help                     all commands
+```
+
+The same from any terminal:
+
+```bash
 auto-claude start ~/Projects/my-project --goal "All tests green and feature X done" --reviewer both --push
-
+auto-claude set reviewer agy,codex      # change the reviewers of the running run
+auto-claude set auto-push off
+auto-claude send "Please also update the README"
 auto-claude status        # overview
-auto-claude ui            # dashboard: Claude live + checks, reviews, push/CI, watchdog in one terminal
-auto-claude attach        # watch live / intervene (detach: Ctrl+B, then D)
+auto-claude attach        # the raw tmux session (detach: Ctrl+B, then D)
 auto-claude stop --after-milestone   # finish + commit the current milestone, then end
 auto-claude stop          # stop right away (see "Stopping a run")
 ```
@@ -90,16 +108,46 @@ auto-claude stop          # stop right away (see "Stopping a run")
 │   ⎿  Added 12 lines                                                                          │
 │ ✶ Implementing M2: CSV parser… (esc to interrupt)                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
- 1-6/tab switch · ↑↓ PgUp/PgDn scroll · i message Claude · a attach · s sessions · q quit
+  ❯ /reviewer [slot] <agy|codex|none|list>   Set the second reviewers (e.g. /reviewer agy,codex …)
+╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ › /re                                                                                        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+ Enter send · / commands · Tab switch tab · ↑↓ PgUp/PgDn scroll · /help · Ctrl+C quit
 ```
 
 One terminal for the whole run, built with [Ink](https://github.com/vadimdemedes/ink) (the same React-for-terminals library Claude Code uses):
 
 - **Status bar:** session, repo and branch, commits since start, the goal, and the live state of every stage: Claude (working / idle / waiting for input), checks, each reviewer's verdict, push and CI, watchdog, the block counters against their limits, and a pending `stop --after-milestone`.
 - **Tabs:** `1` the live Claude pane (from tmux), `2` the last `verify.sh` log, `3` the review (`review.md` and the end of `review.log`), `4` push/CI, `5` the watchdog log, `6` Claude's `notes/assumptions.md`.
-- **Keys:** `i` types a message for Claude (sent into its tmux pane), `a` attaches to the tmux session for full control (detach with `Ctrl+B`, `D` to come back), `s` switches sessions, `q` quits. Ended sessions can still be opened to read their logs.
-- **Read-only:** the dashboard never writes to `~/.auto-claude/state/` and does not change the hook. The only thing it changes on the session is the size of its tmux window while no terminal is attached, so Claude's screen fits the panel; it gives that back when it exits or when you attach.
-- `auto-claude ui --status` prints the same status as plain text; `--once` prints one frame (both for scripts).
+- **Prompt:** always active, like Claude Code's own. Type and press Enter to send a message into Claude's session; start with `/` for a command (a menu completes it: `↑↓` select, `Tab` complete, `Enter` run). Claude Code's own slash commands go through with a double slash: `//compact` sends `/compact`.
+- **Keys:** `Tab` / `Shift+Tab` switch tabs (`←`/`→` too while the line is empty), `↑↓` `PgUp`/`PgDn` scroll, `End` follows again, `Esc` clears the line or closes a command's output, `Ctrl+P`/`Ctrl+N` history, `Ctrl+C` clears the line and then quits. Leaving the dashboard never stops the run.
+- **Without a run** (or with `/sessions`) it lists all runs, running and ended; `Enter` opens one, and `/start …` or `/init …` work there too. Ended runs can still be opened to read their logs.
+- `auto-claude ui --status` prints the same status as plain text; `--once` prints one frame; `--exec "/reviewer agy"` runs one command (all three for scripts).
+
+### Slash commands
+
+| Command | Effect |
+|---|---|
+| *any text* | Sent to Claude as a message (typed into its prompt, then Enter) |
+| `/reviewer agy` · `/reviewer codex` · `/reviewer agy,codex` · `/reviewer none` | Set the second reviewers of this run; a list runs in its order |
+| `/reviewer 1 agy` · `/reviewer 2 codex` · `/reviewer 2 none` | Set or clear one reviewer slot (a reviewer already in the other slot swaps) |
+| `/auto-push on` · `/auto-push off` · `/auto-push` | Push + CI after checks and review pass (no value toggles) |
+| `/stop` · `/stop after-milestone` | Stop right away (asks `[y/N]` first), or after the current milestone is done and committed |
+| `/goal <condition>` | Give Claude a new `/goal` (replaces the current one) |
+| `/send <text>` · `//<command>` | Send text exactly as typed, e.g. `/send /compact` or `//compact` |
+| `/attach` | Attach to the tmux session (`Ctrl+B`, `D` comes back to the dashboard) |
+| `/tab checks` | Show a tab (`claude`, `checks`, `review`, `push`, `watchdog`, `notes`) |
+| `/start [repo] --plan docs/PLAN.md` | Start a run (same options as `auto-claude start`) and open it |
+| `/init <dir> ["idea"]` | Set up and plan a new project (in the full terminal, then back) |
+| `/status` · `/settings` · `/doctor` | The output of `auto-claude status`, `config`, `doctor` |
+| `/sessions` · `/open <name>` | Pick or open another run |
+| `/help [command]` · `/quit` | Help; leave the dashboard (the run keeps going) |
+
+An unambiguous prefix is enough (`/rev agy`). `/reviewer` and `/auto-push` change the open run from its next check on and also save the value as the default for that repo (see [Changing settings](#changing-settings)); in the run list they change the global default.
+
+### What the dashboard changes
+
+It never writes the hook's counters, fingerprints or logs. Settings go through `auto-claude set` (into `state/<session>/settings.env` and `~/.auto-claude/repos/<folder>.env`), `/stop` through `auto-claude stop`, and `/goal` also updates `prompt.txt` for the status bar. On the session itself it types what you send and, while no terminal is attached, resizes the tmux window so Claude's screen fits the panel; it gives that size back when it exits or when you attach.
 
 It needs only `node` (20 or newer): the app is shipped prebuilt as one file, `tui/dist/auto-claude-ui.mjs`, so there is no `npm install` step. To change it, edit `tui/src/` and rebuild with `cd tui && npm ci && npm run build`, then commit the new `dist/` file.
 
@@ -127,14 +175,20 @@ The first time it starts in a new folder, Claude Code may ask you to trust that 
 | Command | Effect |
 |---|---|
 | `init <dir> ["idea"] [--template] [--no-commit] [--force]` | Prepare a new project and create `docs/PLAN.md` (interactive planning interview or template) |
-| `start <repo> [--goal "…"] [--plan file] [--push] [--reviewer agy\|codex\|both\|none] [--name n]` | Start session `ac-<folder>` |
-| `attach [name]` | Attach to the session |
-| `ui [name] [--tab t] [--status] [--once]` | Dashboard for a session (see below) |
-| `status` | Sessions, last check, watchdog, settings |
+| `start [repo] [--goal "…"] [--plan file] [--push] [--reviewer LIST] [--name n]` | Start session `ac-<folder>`; `repo` defaults to the current folder; `LIST` is `agy`, `codex`, `both`, `none` or e.g. `codex,agy` |
+| `ui [name] [--tab t] [--exec "/cmd"] [--status] [--once]` | Dashboard with prompt and slash commands (also: `auto-claude` without a command) |
+| `status` | Running runs, their reviewer/auto-push, last check, watchdog |
 | `stop [name] [--after-milestone]` | Stop right away, or after Claude has finished and committed the current milestone (see below) |
+| `send [name] <text>` | Type a message (or a Claude slash command such as `/compact`) into the run |
+| `attach [name]` | Attach to the tmux session |
+| `set reviewer [SLOT] NAME\|LIST` · `set auto-push on\|off` | Change a setting, see [Changing settings](#changing-settings) |
+| `config` | Show the settings files and their values |
 | `test-notify` | Send a test notification |
 | `ntfy-topic` | Show the subscription topic for the ntfy app |
 | `doctor` | Check requirements |
+| `version` · `help [command]` | Version; help, or the details of one command |
+
+`name` is optional while only one run is active (`ac-` may be left out).
 
 ## Stopping a run
 
@@ -184,7 +238,7 @@ File `~/.auto-claude/config.env` (template: [`config.env.example`](config.env.ex
 | Variable | Default | Meaning |
 |---|---|---|
 | `NTFY_TOPIC` | random | ntfy topic; empty = macOS notifications only |
-| `REVIEWER` | `none` | `none`, `agy`, `codex` or `both` |
+| `REVIEWER` | `none` | `none`, `agy`, `codex`, `both`, or an ordered list such as `codex,agy` |
 | `AUTO_PUSH` | `0` | `1` = `git push` + `gh run watch` after a passing check |
 | `WATCHDOG_INTERVAL` | 120 | Seconds between watchdog checks |
 | `STALL_MINUTES` | 25 | Minutes without a screen change before a notification is sent |
@@ -192,6 +246,23 @@ File `~/.auto-claude/config.env` (template: [`config.env.example`](config.env.ex
 | `MAX_REVIEW_BLOCKS` | 2 | How many times reviewer findings may send Claude back |
 | `REVIEW_TIMEOUT` | 600 | Seconds per reviewer run |
 | `PERMISSION_MODE` | `auto` | Claude permission mode (e.g. `acceptEdits` as a fallback) |
+
+### Changing settings
+
+`auto-claude set` (or `/reviewer` and `/auto-push` in the dashboard) writes the setting for you:
+
+```bash
+auto-claude set reviewer agy,codex            # the running run (if exactly one), else the global default
+auto-claude set reviewer 2 codex              # only slot 2
+auto-claude set auto-push on --session my-project --run-only   # this run only
+auto-claude set reviewer codex --repo ~/Projects/my-project    # default for one repo
+auto-claude set reviewer none --global        # global default (config.env)
+auto-claude config                            # what is set where
+```
+
+For a running run the change applies from its next check on (the Stop hook reads it every time Claude stops; a new reviewer list reviews the current state again), and it is also saved as the default for that repo unless you add `--run-only`.
+
+Which value wins, from lowest to highest: `config.env` → `<repo>/.auto-claude.env` (frozen at start) → `~/.auto-claude/repos/<folder>.env` → `start --reviewer/--push` → changes made during the run (`state/<session>/settings.env`).
 
 ### Per-repo settings
 
@@ -214,9 +285,9 @@ Log: `~/.auto-claude/state/<session>/last-verify.log`.
 
 ## Reviewers (optional)
 
-`REVIEWER=agy|codex|both` (or `--reviewer`). After a passing check, the reviewer receives the Git diff, replies briefly in English and ends with `VERDICT: OK` or `VERDICT: ISSUES`. On `ISSUES`, Claude gets the findings back (at most `MAX_REVIEW_BLOCKS` times). Result: `state/<session>/review.md`.
+`REVIEWER=agy|codex|both` or an ordered list such as `codex,agy` (or `--reviewer`, `auto-claude set reviewer`, `/reviewer` in the dashboard). After a passing check, the reviewer receives the Git diff, replies briefly in English and ends with `VERDICT: OK` or `VERDICT: ISSUES`. On `ISSUES`, Claude gets the findings back (at most `MAX_REVIEW_BLOCKS` times). Result: `state/<session>/review.md`.
 
-- `both` = `agy` first, then `codex`. If one of them is not installed or not logged in, it is **skipped** (noted in the log/review) as long as the other one gave a verdict. Run `codex login` once.
+- `both` = `agy,codex`: `agy` first, then `codex`; a list runs in its order. If one of them is not installed or not logged in, it is **skipped** (noted in the log/review) as long as the other one gave a verdict. Run `codex login` once.
 - A reviewer that fails (timeout, error, empty answer, or no `VERDICT:` line) never counts as "no issues": `review.sh` exits with 3, the notification says "Reviewer FAILED - changes not reviewed", the next stop tries again, and `AUTO_PUSH` does not push. The last `VERDICT:` line in the answer counts.
 - Reviewers run in an **empty temp folder** (no access to the repo, `agy --mode plan`, `codex exec --sandbox read-only`) and only see the diff; files matching the same forbidden-file rules as `verify.sh` (defaults plus per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`) are filtered out.
 
@@ -248,12 +319,13 @@ watchdog.sh          tmux monitoring
 notify.sh            macOS notification + ntfy
 install.sh           symlinks + initial configuration
 tui/                 dashboard (auto-claude ui): src/ in TypeScript + Ink, dist/ prebuilt bundle
+                     (App.tsx screens, prompt.tsx command line, commands.ts slash commands, state.ts files)
 config.env.example   configuration template
 hook-settings.json.tmpl  template for the hook settings
-tests/smoke.sh       self-test (no real Claude or reviewer runs)
+tests/smoke.sh       self-test (no real Claude or reviewer runs), also run by CI (.github/workflows)
 ```
 
-Runtime data (`~/.auto-claude/state/<session>/`): `last-verify.log`, `review.md`, `notes/assumptions.md` (decisions Claude made instead of asking a question), `repo-env.start` (frozen per-repo settings), `watchdog.log`.
+Runtime data (`~/.auto-claude/state/<session>/`): `last-verify.log`, `review.md`, `notes/assumptions.md` (decisions Claude made instead of asking a question), `repo-env.start` (frozen per-repo settings), `settings.env` (settings changed for this run), `watchdog.log`.
 
 ## Tests
 
@@ -263,10 +335,13 @@ bash tests/smoke.sh
 
 Checks syntax, help/status, `init` (with `--template`), `verify.sh` (pass/fail, `.env.example` exception, per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`), the Stop-hook JSON including the block limit, reviewers with stubs, the watchdog against a test tmux session, and the dashboard's status parsing (`ui --status`, `ui --once`; skipped without Node 20+).
 
+CI runs the smoke tests on Linux and macOS (with the system Bash 3.2) and checks that `tui/dist/` matches `tui/src/`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Uninstall
 
 ```bash
-rm ~/.local/bin/auto-claude && rm -r ~/.auto-claude   # Warning: also deletes config.env and state/
+./install.sh --uninstall          # removes the symlinks, keeps config.env and state/
+rm -r ~/.auto-claude              # also deletes config.env and state/ (logs, notes)
 ```
 
 ## License
