@@ -3,7 +3,7 @@
 # Uses a temporary AC_HOME and mini Git repos; cleans up afterwards. Exit 0 = everything ok.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
-TMP="$(mktemp -d /tmp/auto-claude-smoketest.XXXXXX)"
+TMP="$(mktemp -d /tmp/pawl-smoketest.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 export AC_HOME="$TMP/home"; mkdir -p "$AC_HOME/state" "$TMP/bin"
 # A Git identity for the commits the tests make (CI machines have none configured)
@@ -17,20 +17,20 @@ bad() { FAILN=$((FAILN+1)); echo "  FAIL $1"; }
 check() { local d="$1"; shift; if "$@"; then ok "$d"; else bad "$d"; fi; }
 
 echo "[1] Syntax"
-for s in auto-claude lib.sh notify.sh verify.sh stop-hook.sh review.sh watchdog.sh install.sh tests/smoke.sh; do
+for s in pawl auto-claude lib.sh notify.sh verify.sh stop-hook.sh review.sh watchdog.sh install.sh tests/smoke.sh; do
   check "bash -n $s" bash -n "$ROOT/$s"
 done
 
 echo "[2] help/status/doctor"
-check "help" bash "$ROOT/auto-claude" help >/dev/null 2>&1
-check "status" bash "$ROOT/auto-claude" status >/dev/null 2>&1
-check "doctor" bash "$ROOT/auto-claude" doctor >/dev/null 2>&1
-check "help is in English" bash -c 'bash "$1" help | grep -q "^Settings$"' _ "$ROOT/auto-claude"
-check "version" bash -c 'bash "$1" version | grep -Eq "^auto-claude [0-9]+\.[0-9]+\.[0-9]+$"' _ "$ROOT/auto-claude"
-check "help <command> shows the command's usage" bash -c 'bash "$1" help start | grep -q "^Usage: auto-claude start"' _ "$ROOT/auto-claude"
-check "<command> --help works too" bash -c 'bash "$1" set --help | grep -q "reviewer SLOT"' _ "$ROOT/auto-claude"
-check "unknown command -> exit 1 with a hint" bash -c '! bash "$1" bogus >/dev/null 2>&1 && bash "$1" bogus 2>&1 | grep -q "auto-claude help"' _ "$ROOT/auto-claude"
-check "no command without a terminal prints help" bash -c 'bash "$1" </dev/null | grep -q "^Usage: auto-claude"' _ "$ROOT/auto-claude"
+check "help" bash "$ROOT/pawl" help >/dev/null 2>&1
+check "status" bash "$ROOT/pawl" status >/dev/null 2>&1
+check "doctor" bash "$ROOT/pawl" doctor >/dev/null 2>&1
+check "help is in English" bash -c 'bash "$1" help | grep -q "^Settings$"' _ "$ROOT/pawl"
+check "version" bash -c 'bash "$1" version | grep -Eq "^pawl [0-9]+\.[0-9]+\.[0-9]+$"' _ "$ROOT/pawl"
+check "help <command> shows the command's usage" bash -c 'bash "$1" help start | grep -q "^Usage: pawl start"' _ "$ROOT/pawl"
+check "<command> --help works too" bash -c 'bash "$1" set --help | grep -q "reviewer SLOT"' _ "$ROOT/pawl"
+check "unknown command -> exit 1 with a hint" bash -c '! bash "$1" bogus >/dev/null 2>&1 && bash "$1" bogus 2>&1 | grep -q "pawl help"' _ "$ROOT/pawl"
+check "no command without a terminal prints help" bash -c 'bash "$1" </dev/null | grep -q "^Usage: pawl"' _ "$ROOT/pawl"
 
 echo "[3] verify.sh"
 R="$TMP/repo"; mkdir -p "$R"; cd "$R"
@@ -135,17 +135,17 @@ if command -v tmux >/dev/null 2>&1; then
   sleep 3
   tmux kill-session -t "$S" 2>/dev/null
   sleep 2; kill "$WP" 2>/dev/null; wait "$WP" 2>/dev/null
-  check "stall message says the run looks finished when checks passed" grep -q 'Looks finished.*auto-claude stop' "$TMP/wd2/watchdog.log"
+  check "stall message says the run looks finished when checks passed" grep -q 'Looks finished.*pawl stop' "$TMP/wd2/watchdog.log"
 
   # stop also ends processes that would outlive the tmux session (e.g. a running hook/reviewer)
   S="ac-selftest-stop-$$"
   tmux new-session -d -s "$S" "bash -c 'nohup sleep 300 >/dev/null 2>&1 & echo \$! > $TMP/orphan.pid; wait'"
   sleep 1
-  OUT="$(NOTIFY_DRYRUN=1 bash "$ROOT/auto-claude" stop "$S" 2>&1)"
+  OUT="$(NOTIFY_DRYRUN=1 bash "$ROOT/pawl" stop "$S" 2>&1)"
   check "stop ends the tmux session" bash -c '! tmux has-session -t "$1" 2>/dev/null' _ "$S"
   check "stop ends leftover child processes" bash -c '! kill -0 "$(cat "$1")" 2>/dev/null' _ "$TMP/orphan.pid"
   check "stop sends a notification" grep -q 'dry-run.*Stopped' <<<"$OUT"
-  check "stop is logged" grep -q 'Stopped via auto-claude stop' "$AC_HOME/state/$S/watchdog.log"
+  check "stop is logged" grep -q 'Stopped via pawl stop' "$AC_HOME/state/$S/watchdog.log"
 
   # stop --after-milestone: Claude is asked to finish the milestone, the hook ends the run once checks pass
   S="ac-selftest-ms-$$"
@@ -153,12 +153,12 @@ if command -v tmux >/dev/null 2>&1; then
   echo "# m" > "$M/README.md"; git -C "$M" add README.md; git -C "$M" commit -qm init
   tmux new-session -d -s "$S" "cat > $TMP/ms-received.txt"
   sleep 1
-  OUT="$(NOTIFY_DRYRUN=1 bash "$ROOT/auto-claude" stop "$S" --after-milestone 2>&1)"
+  OUT="$(NOTIFY_DRYRUN=1 bash "$ROOT/pawl" stop "$S" --after-milestone 2>&1)"
   sleep 1
   check "after-milestone: message sent to Claude" grep -q 'Finish the milestone you are working on' "$TMP/ms-received.txt"
   check "after-milestone: session keeps running" tmux has-session -t "$S"
   check "after-milestone: stop request recorded" [ -f "$AC_HOME/state/$S/stop-requested" ]
-  check "status shows the stop request" bash -c 'bash "$1" status | grep -q "Stop after milestone: requested"' _ "$ROOT/auto-claude"
+  check "status shows the stop request" bash -c 'bash "$1" status | grep -q "Stop after milestone: requested"' _ "$ROOT/pawl"
   echo dirty > "$M/new.txt"
   MIN='{"session_id":"abc","cwd":"'"$M"'","stop_hook_active":false}'
   OUT="$(printf '%s' "$MIN" | NOTIFY_DRYRUN=1 AC_SESSION="$S" AC_REPO="$M" bash "$ROOT/stop-hook.sh")"
@@ -170,15 +170,15 @@ if command -v tmux >/dev/null 2>&1; then
   for i in 1 2 3 4 5 6 7 8; do tmux has-session -t "$S" 2>/dev/null || break; sleep 1; done
   check "after-milestone: session ended by itself" bash -c '! tmux has-session -t "$1" 2>/dev/null' _ "$S"
   for i in 1 2 3 4 5; do grep -q "stop (after milestone)" "$AC_HOME/state/$S/watchdog.log" 2>/dev/null && break; sleep 1; done
-  check "after-milestone: end is logged" grep -q 'Stopped via auto-claude stop (after milestone)' "$AC_HOME/state/$S/watchdog.log"
+  check "after-milestone: end is logged" grep -q 'Stopped via pawl stop (after milestone)' "$AC_HOME/state/$S/watchdog.log"
   check "after-milestone: request cleared" [ ! -f "$AC_HOME/state/$S/stop-requested" ]
 else
   echo "  --   tmux missing, skipped"
 fi
 
-echo "[8] auto-claude init (--template, no Claude)"
+echo "[8] pawl init (--template, no Claude)"
 I="$TMP/initproj"
-OUT="$(bash "$ROOT/auto-claude" init "$I" "A small local CSV checker" --template 2>&1)"; RC=$?
+OUT="$(bash "$ROOT/pawl" init "$I" "A small local CSV checker" --template 2>&1)"; RC=$?
 check "init --template exits 0" [ "$RC" -eq 0 ]
 check "creates .git" [ -d "$I/.git" ]
 check "branch is main" [ "$(git -C "$I" branch --show-current)" = "main" ]
@@ -192,24 +192,24 @@ check "plan has milestones M1-M4" bash -c 'for m in M1 M2 M3 M4; do grep -q -- "
 check "initial commit exists" bash -c 'git -C "$1" log --format=%s | grep -qx "Add initial project plan"' _ "$I"
 check "commit contains only .gitignore and docs/PLAN.md" [ "$(git -C "$I" show --name-only --format= HEAD | sort | tr '\n' ' ')" = ".gitignore docs/PLAN.md " ]
 check "prints the start command" grep -q -- '--plan docs/PLAN.md --reviewer both' <<<"$OUT"
-check "help lists init" bash -c 'bash "$1" help | grep -q "^  init <dir>"' _ "$ROOT/auto-claude"
+check "help lists init" bash -c 'bash "$1" help | grep -q "^  init <dir>"' _ "$ROOT/pawl"
 cp "$I/docs/PLAN.md" "$TMP/plan.bak"
-bash "$ROOT/auto-claude" init "$I" "another idea" --template >/dev/null 2>&1; RC=$?
+bash "$ROOT/pawl" init "$I" "another idea" --template >/dev/null 2>&1; RC=$?
 check "second init without --force fails" [ "$RC" -ne 0 ]
 check "second init does not overwrite docs/PLAN.md" cmp -s "$I/docs/PLAN.md" "$TMP/plan.bak"
-bash "$ROOT/auto-claude" init "$I" "rewritten idea" --template --force >/dev/null 2>&1; RC=$?
+bash "$ROOT/pawl" init "$I" "rewritten idea" --template --force >/dev/null 2>&1; RC=$?
 check "--force overwrites docs/PLAN.md" bash -c '[ '"$RC"' -eq 0 ] && grep -q "rewritten idea" "$1/docs/PLAN.md"' _ "$I"
 J="$TMP/initexisting"; mkdir -p "$J"; echo "keep-me" > "$J/.gitignore"
 git -C "$J" init -q; git -C "$J" config user.email t@example.com; git -C "$J" config user.name t
 echo "other" > "$J/other.txt"
-OUT="$(bash "$ROOT/auto-claude" init "$J" --template --no-commit 2>&1)"; RC=$?
+OUT="$(bash "$ROOT/pawl" init "$J" --template --no-commit 2>&1)"; RC=$?
 check "existing dir without idea works with --template" [ "$RC" -eq 0 ]
 check "existing .gitignore preserved" grep -qx 'keep-me' "$J/.gitignore"
 check "--no-commit creates no commit" bash -c '! git -C "$1" rev-parse -q --verify HEAD >/dev/null' _ "$J"
 check "--no-commit leaves other.txt untracked" bash -c 'git -C "$1" status --porcelain | grep -q "?? other.txt"' _ "$J"
-bash "$ROOT/auto-claude" init "$TMP/initnoidea" </dev/null >/dev/null 2>&1; RC=$?
+bash "$ROOT/pawl" init "$TMP/initnoidea" </dev/null >/dev/null 2>&1; RC=$?
 check "interactive mode without idea and without terminal fails cleanly (no Claude)" [ "$RC" -ne 0 ]
-bash "$ROOT/auto-claude" init >/dev/null 2>&1; RC=$?
+bash "$ROOT/pawl" init >/dev/null 2>&1; RC=$?
 check "init without directory fails" [ "$RC" -ne 0 ]
 
 echo "[9] session base, reviewer failures, review before push"
@@ -278,30 +278,30 @@ if command -v tmux >/dev/null 2>&1; then
   S10="$TMP/startrepo"; mkdir -p "$S10"
   git -C "$S10" init -q -b feature; git -C "$S10" config user.email t@example.com; git -C "$S10" config user.name t
   echo x > "$S10/a.txt"; git -C "$S10" add a.txt; git -C "$S10" commit -qm x
-  printf 'VERIFY_CMD="exit 3"\n' > "$S10/.auto-claude.env"
+  printf 'VERIFY_CMD="exit 3"\n' > "$S10/.pawl.env"
   printf '#!/bin/bash\nprintf "%%s\\n" "$@" > "%s/claude-args.txt"\n' "$TMP" > "$TMP/bin/claude"
   chmod +x "$TMP/bin/claude"
-  PATH="$TMP/bin:$PATH" bash "$ROOT/auto-claude" start "$S10" --goal "selftest" --name selftest10 >/dev/null 2>&1
+  PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$S10" --goal "selftest" --name selftest10 >/dev/null 2>&1
   check "start exits 0" [ $? -eq 0 ]
   for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$TMP/claude-args.txt" ] && break; sleep 1; done
   check "claude started even without caffeinate" [ -f "$TMP/claude-args.txt" ]
-  check "claude may only write to notes/, not to the hook state" bash -c 'grep -qx -- "--add-dir" "$1" && grep -qx ".*/state/ac-selftest10/notes" "$1"' _ "$TMP/claude-args.txt"
-  check "rules point to notes/assumptions.md" grep -q 'notes/assumptions.md' "$AC_HOME/state/ac-selftest10/rules.md"
-  check "in-repo settings frozen at start" grep -q 'exit 3' "$AC_HOME/state/ac-selftest10/repo-env.start"
-  printf 'VERIFY_CMD="true"\nREVIEWER="none"\n' > "$S10/.auto-claude.env"
-  bash "$ROOT/verify.sh" "$S10" ac-selftest10 >/dev/null 2>&1
-  check "editing .auto-claude.env during the run does not change the checks" [ $? -eq 1 ]
+  check "claude may only write to notes/, not to the hook state" bash -c 'grep -qx -- "--add-dir" "$1" && grep -qx ".*/state/pawl-selftest10/notes" "$1"' _ "$TMP/claude-args.txt"
+  check "rules point to notes/assumptions.md" grep -q 'notes/assumptions.md' "$AC_HOME/state/pawl-selftest10/rules.md"
+  check "in-repo settings frozen at start" grep -q 'exit 3' "$AC_HOME/state/pawl-selftest10/repo-env.start"
+  printf 'VERIFY_CMD="true"\nREVIEWER="none"\n' > "$S10/.pawl.env"
+  bash "$ROOT/verify.sh" "$S10" pawl-selftest10 >/dev/null 2>&1
+  check "editing .pawl.env during the run does not change the checks" [ $? -eq 1 ]
   bash "$ROOT/verify.sh" "$S10" manual >/dev/null 2>&1
-  check "outside a run the live .auto-claude.env is used" [ $? -eq 0 ]
-  PATH="$TMP/bin:$PATH" bash "$ROOT/auto-claude" stop ac-selftest10 >/dev/null 2>&1
+  check "outside a run the live .pawl.env is used" [ $? -eq 0 ]
+  PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" stop pawl-selftest10 >/dev/null 2>&1
   unset NOTIFY_DRYRUN
 else
   echo "  --   tmux missing, skipped"
 fi
-echo "[11] auto-claude ui (dashboard, read-only status parsing)"
+echo "[11] pawl ui (dashboard, read-only status parsing)"
 if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; then
-  check "ui --help" bash -c 'bash "$1" ui --help | grep -q "Keys:"' _ "$ROOT/auto-claude"
-  check "ui --help lists the slash commands" bash -c 'bash "$1" ui --help | grep -q "/reviewer agy,codex"' _ "$ROOT/auto-claude"
+  check "ui --help" bash -c 'bash "$1" ui --help | grep -q "Keys:"' _ "$ROOT/pawl"
+  check "ui --help lists the slash commands" bash -c 'bash "$1" ui --help | grep -q "/reviewer agy,codex"' _ "$ROOT/pawl"
   U="$AC_HOME/state/ac-uitest"; mkdir -p "$U/notes"
   echo root > "$U/base-sha"; printf '/goal Build the CSV importer\n' > "$U/prompt.txt"
   printf '#!/bin/bash\ncd /nonexistent || exit 1\nexport AC_REVIEWER=both\nexport AC_AUTO_PUSH=1\n' > "$U/launch.sh"
@@ -309,34 +309,34 @@ if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(
   printf '## agy (Gemini)\nsrc/a.py:3 bug\nVERDICT: ISSUES\n## codex (ChatGPT)\nfine\nVERDICT: OK\n' > "$U/review.md"
   printf 'OK  push\n== ci: gh run watch 1\nOK  ci\nRESULT: PASSED\n' > "$U/last-push.log"
   echo 1 > "$U/review-blocks"; echo 2 > "$U/hook-blocks"
-  OUT="$(bash "$ROOT/auto-claude" ui --status ac-uitest 2>&1)"
+  OUT="$(bash "$ROOT/pawl" ui --status ac-uitest 2>&1)"
   check "ui --status: shows the goal" grep -q '^goal: *Build the CSV importer' <<<"$OUT"
-  check "ui /goal without a condition shows the goal" bash -c 'bash "$1" ui ac-uitest --exec /goal | grep -q "^Build the CSV importer$"' _ "$ROOT/auto-claude"
-  check "ui: no reviewer or empty goal file does not crash /goal" bash -c 'bash "$1" ui ac-uitest --exec "/goal" >/dev/null' _ "$ROOT/auto-claude"
+  check "ui /goal without a condition shows the goal" bash -c 'bash "$1" ui ac-uitest --exec /goal | grep -q "^Build the CSV importer$"' _ "$ROOT/pawl"
+  check "ui: no reviewer or empty goal file does not crash /goal" bash -c 'bash "$1" ui ac-uitest --exec "/goal" >/dev/null' _ "$ROOT/pawl"
   check "ui --status: checks passed" grep -q '^checks: *passed' <<<"$OUT"
   check "ui --status: reviewer verdicts per reviewer" grep -q '^review: *issues agy (Gemini)=ISSUES codex (ChatGPT)=OK' <<<"$OUT"
   check "ui --status: push + CI from last-push.log" grep -q '^push: *pushed ci=ok' <<<"$OUT"
   check "ui --status: block counters" grep -q '^blocks: *2/5 checks, 1/2 review' <<<"$OUT"
   : > "$U/stop-requested"
-  check "ui --status: shows a pending stop --after-milestone" bash -c 'bash "$1" ui --status ac-uitest | grep -q "^stop: *after milestone requested"' _ "$ROOT/auto-claude"
+  check "ui --status: shows a pending stop --after-milestone" bash -c 'bash "$1" ui --status ac-uitest | grep -q "^stop: *after milestone requested"' _ "$ROOT/pawl"
   rm -f "$U/stop-requested"
   printf '## agy (Gemini)\nReviewer failed (exit 142) - see review.log\n\nRESULT: no usable review\n' > "$U/review.md"
   printf 'FAIL custom (exit 1)\nRESULT: FAILED (custom)\n' > "$U/last-verify.log"
-  OUT="$(bash "$ROOT/auto-claude" ui --status ac-uitest 2>&1)"
+  OUT="$(bash "$ROOT/pawl" ui --status ac-uitest 2>&1)"
   check "ui --status: failed reviewer is not shown as OK" grep -q '^review: *failed' <<<"$OUT"
   check "ui --status: failed checks with step names" grep -q '^checks: *failed (custom)' <<<"$OUT"
-  OUT="$(bash "$ROOT/auto-claude" ui ac-uitest --once --cols 100 --rows 24 --tab checks 2>&1)"
-  check "ui --once renders status bar and tabs" bash -c 'grep -q "auto-claude" <<<"$1" && grep -q "Build the CSV importer" <<<"$1" && grep -q "Watchdog" <<<"$1" && grep -q "RESULT: FAILED" <<<"$1"' _ "$OUT"
+  OUT="$(bash "$ROOT/pawl" ui ac-uitest --once --cols 100 --rows 24 --tab checks 2>&1)"
+  check "ui --once renders status bar and tabs" bash -c 'grep -q "pawl" <<<"$1" && grep -q "Build the CSV importer" <<<"$1" && grep -q "Watchdog" <<<"$1" && grep -q "RESULT: FAILED" <<<"$1"' _ "$OUT"
   check "ui does not write into the state dir" bash -c '[ -z "$(find "$1" -newer "$1/hook-blocks" -type f ! -name review.md ! -name last-verify.log)" ]' _ "$U"
-  bash "$ROOT/auto-claude" ui --status ac-doesnotexist >/dev/null 2>&1
+  bash "$ROOT/pawl" ui --status ac-doesnotexist >/dev/null 2>&1
   check "ui --status on an unknown session still answers (no crash)" [ $? -eq 0 ]
   rm -rf "$U"
 else
   echo "  --   node 20+ missing, skipped"
 fi
-check "doctor accepts sha1sum/systemd-inhibit alternatives" bash -c 'bash "$1" doctor | grep -Eq "^OK +(shasum|sha1sum)"' _ "$ROOT/auto-claude"
+check "doctor accepts sha1sum/systemd-inhibit alternatives" bash -c 'bash "$1" doctor | grep -Eq "^OK +(shasum|sha1sum)"' _ "$ROOT/pawl"
 
-echo "[12] reviewer lists and settings (auto-claude set / config, run settings)"
+echo "[12] reviewer lists and settings (pawl set / config, run settings)"
 cd "$TMP" || exit 1
 rc() { ( . "$ROOT/lib.sh"; "$@" ) 2>/dev/null; }
 check "reviewer list: both = agy,codex" [ "$(rc ac_reviewer_canon both)" = "agy,codex" ]
@@ -345,20 +345,20 @@ check "reviewer list: unknown name fails" bash -c '! ( . "$1"; ac_reviewer_canon
 check "slot: '2 codex' appends" [ "$(rc ac_reviewer_set_slot agy 2 codex)" = "agy,codex" ]
 check "slot: '1 codex' swaps" [ "$(rc ac_reviewer_set_slot agy,codex 1 codex)" = "codex,agy" ]
 check "slot: '2 none' clears" [ "$(rc ac_reviewer_set_slot agy,codex 2 none)" = "agy" ]
-OUT="$(bash "$ROOT/auto-claude" set reviewer agy,codex --global 2>&1)"
+OUT="$(bash "$ROOT/pawl" set reviewer agy,codex --global 2>&1)"
 check "set --global writes config.env" grep -qx 'REVIEWER="agy,codex"' "$AC_HOME/config.env"
-bash "$ROOT/auto-claude" set reviewer 2 none --global >/dev/null 2>&1
+bash "$ROOT/pawl" set reviewer 2 none --global >/dev/null 2>&1
 check "set reviewer 2 none --global" grep -qx 'REVIEWER="agy"' "$AC_HOME/config.env"
-bash "$ROOT/auto-claude" set reviewer gemini --global >/dev/null 2>&1
+bash "$ROOT/pawl" set reviewer gemini --global >/dev/null 2>&1
 check "set reviewer with an unknown name fails" [ $? -ne 0 ]
 check "a failed set leaves config.env alone" grep -qx 'REVIEWER="agy"' "$AC_HOME/config.env"
-bash "$ROOT/auto-claude" set auto-push maybe --global >/dev/null 2>&1
+bash "$ROOT/pawl" set auto-push maybe --global >/dev/null 2>&1
 check "set auto-push needs on/off" [ $? -ne 0 ]
 P12="$TMP/setrepo"; mkdir -p "$P12"
-bash "$ROOT/auto-claude" set auto-push on --repo "$P12" >/dev/null 2>&1
+bash "$ROOT/pawl" set auto-push on --repo "$P12" >/dev/null 2>&1
 check "set --repo writes repos/<folder>.env" grep -qx 'AUTO_PUSH="1"' "$AC_HOME/repos/setrepo.env"
-check "config lists the repo file" bash -c 'bash "$1" config | grep -q "setrepo: AUTO_PUSH=\"1\""' _ "$ROOT/auto-claude"
-bash "$ROOT/auto-claude" set reviewer none --global >/dev/null 2>&1; rm -f "$AC_HOME/repos/setrepo.env"
+check "config lists the repo file" bash -c 'bash "$1" config | grep -q "setrepo: AUTO_PUSH=\"1\""' _ "$ROOT/pawl"
+bash "$ROOT/pawl" set reviewer none --global >/dev/null 2>&1; rm -f "$AC_HOME/repos/setrepo.env"
 # run settings: state/<session>/settings.env wins over everything and is read by the hook on each stop
 mkdir -p "$AC_HOME/state/r12"
 printf 'REVIEWER="codex"\nAUTO_PUSH="1"\n' > "$AC_HOME/state/r12/settings.env"
@@ -399,58 +399,58 @@ if command -v tmux >/dev/null 2>&1; then
   git -C "$S12" init -q -b feature; git -C "$S12" config user.email t@example.com; git -C "$S12" config user.name t
   echo x > "$S12/a.txt"; git -C "$S12" add a.txt; git -C "$S12" commit -qm x
   printf '#!/bin/bash\ncat > "%s/claude-input.txt"\n' "$TMP" > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
-  ( cd "$S12" && PATH="$TMP/bin:$PATH" bash "$ROOT/auto-claude" start --goal "selftest" --reviewer both --name selftest12 >/dev/null 2>&1 )
-  check "start without a repo argument uses the current folder" [ "$(cat "$AC_HOME/state/ac-selftest12/repo" 2>/dev/null)" = "$(cd "$S12" && pwd -P)" ]
-  check "start --reviewer is stored as a run setting" grep -qx 'REVIEWER="agy,codex"' "$AC_HOME/state/ac-selftest12/settings.env"
-  OUT="$(bash "$ROOT/auto-claude" set reviewer 2 none --session selftest12 2>&1)"
-  check "set --session changes the running run" grep -qx 'REVIEWER="agy"' "$AC_HOME/state/ac-selftest12/settings.env"
+  ( cd "$S12" && PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start --goal "selftest" --reviewer both --name selftest12 >/dev/null 2>&1 )
+  check "start without a repo argument uses the current folder" [ "$(cat "$AC_HOME/state/pawl-selftest12/repo" 2>/dev/null)" = "$(cd "$S12" && pwd -P)" ]
+  check "start --reviewer is stored as a run setting" grep -qx 'REVIEWER="agy,codex"' "$AC_HOME/state/pawl-selftest12/settings.env"
+  OUT="$(bash "$ROOT/pawl" set reviewer 2 none --session selftest12 2>&1)"
+  check "set --session changes the running run" grep -qx 'REVIEWER="agy"' "$AC_HOME/state/pawl-selftest12/settings.env"
   check "set --session also saves the repo default" grep -qx 'REVIEWER="agy"' "$AC_HOME/repos/runrepo.env"
-  bash "$ROOT/auto-claude" set auto-push on --session ac-selftest12 --run-only >/dev/null 2>&1
+  bash "$ROOT/pawl" set auto-push on --session pawl-selftest12 --run-only >/dev/null 2>&1
   check "--run-only leaves the repo default alone" bash -c '! grep -q AUTO_PUSH "$1"' _ "$AC_HOME/repos/runrepo.env"
-  check "status shows the run's goal" bash -c 'bash "$1" status | grep -q "^    Goal: selftest$"' _ "$ROOT/auto-claude"
-  check "status warns that auto-push has no remote to push to" bash -c 'bash "$1" status | grep -q "Auto-push: on, but no remote"' _ "$ROOT/auto-claude"
-  check "rules tell Claude to commit finished steps" grep -q 'Commit your work yourself' "$AC_HOME/state/ac-selftest12/rules.md"
-  check "status shows the run's reviewer and auto-push" bash -c 'bash "$1" status | grep -q "Reviewer: agy   Auto-push: on"' _ "$ROOT/auto-claude"
-  bash "$ROOT/auto-claude" send selftest12 "hello from send" >/dev/null 2>&1
+  check "status shows the run's goal" bash -c 'bash "$1" status | grep -q "^    Goal: selftest$"' _ "$ROOT/pawl"
+  check "status warns that auto-push has no remote to push to" bash -c 'bash "$1" status | grep -q "Auto-push: on, but no remote"' _ "$ROOT/pawl"
+  check "rules tell Claude to commit finished steps" grep -q 'Commit your work yourself' "$AC_HOME/state/pawl-selftest12/rules.md"
+  check "status shows the run's reviewer and auto-push" bash -c 'bash "$1" status | grep -q "Reviewer: agy   Auto-push: on"' _ "$ROOT/pawl"
+  bash "$ROOT/pawl" send selftest12 "hello from send" >/dev/null 2>&1
   sleep 1
   check "send types into the run" grep -q 'hello from send' "$TMP/claude-input.txt"
   if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; then
-    OUT="$(bash "$ROOT/auto-claude" ui selftest12 --exec "/reviewer 1 codex" 2>&1)"
-    check "ui /reviewer 1 codex sets slot 1" grep -qx 'REVIEWER="codex"' "$AC_HOME/state/ac-selftest12/settings.env"
-    bash "$ROOT/auto-claude" ui selftest12 --exec "/reviewer agy,codex" >/dev/null 2>&1
-    check "ui /reviewer agy,codex sets both" grep -qx 'REVIEWER="agy,codex"' "$AC_HOME/state/ac-selftest12/settings.env"
-    bash "$ROOT/auto-claude" ui selftest12 --exec "/auto-push off" >/dev/null 2>&1
-    check "ui /auto-push off" grep -qx 'AUTO_PUSH="0"' "$AC_HOME/state/ac-selftest12/settings.env"
-    bash "$ROOT/auto-claude" ui selftest12 --exec "/auto-push" >/dev/null 2>&1
-    check "ui /auto-push without a value toggles" grep -qx 'AUTO_PUSH="1"' "$AC_HOME/state/ac-selftest12/settings.env"
-    check "ui --status shows the changed reviewer" bash -c 'bash "$1" ui --status selftest12 | grep -q "^review: *none"' _ "$ROOT/auto-claude"
-    bash "$ROOT/auto-claude" ui selftest12 --exec "/rev none" >/dev/null 2>&1
-    check "ui: an unambiguous prefix works (/rev none)" grep -qx 'REVIEWER="none"' "$AC_HOME/state/ac-selftest12/settings.env"
-    OUT="$(bash "$ROOT/auto-claude" ui selftest12 --exec "/compact" 2>&1)"
+    OUT="$(bash "$ROOT/pawl" ui selftest12 --exec "/reviewer 1 codex" 2>&1)"
+    check "ui /reviewer 1 codex sets slot 1" grep -qx 'REVIEWER="codex"' "$AC_HOME/state/pawl-selftest12/settings.env"
+    bash "$ROOT/pawl" ui selftest12 --exec "/reviewer agy,codex" >/dev/null 2>&1
+    check "ui /reviewer agy,codex sets both" grep -qx 'REVIEWER="agy,codex"' "$AC_HOME/state/pawl-selftest12/settings.env"
+    bash "$ROOT/pawl" ui selftest12 --exec "/auto-push off" >/dev/null 2>&1
+    check "ui /auto-push off" grep -qx 'AUTO_PUSH="0"' "$AC_HOME/state/pawl-selftest12/settings.env"
+    bash "$ROOT/pawl" ui selftest12 --exec "/auto-push" >/dev/null 2>&1
+    check "ui /auto-push without a value toggles" grep -qx 'AUTO_PUSH="1"' "$AC_HOME/state/pawl-selftest12/settings.env"
+    check "ui --status shows the changed reviewer" bash -c 'bash "$1" ui --status selftest12 | grep -q "^review: *none"' _ "$ROOT/pawl"
+    bash "$ROOT/pawl" ui selftest12 --exec "/rev none" >/dev/null 2>&1
+    check "ui: an unambiguous prefix works (/rev none)" grep -qx 'REVIEWER="none"' "$AC_HOME/state/pawl-selftest12/settings.env"
+    OUT="$(bash "$ROOT/pawl" ui selftest12 --exec "/compact" 2>&1)"
     check "ui: unknown /command explains // for Claude's own commands" grep -q '//compact' <<<"$OUT"
-    bash "$ROOT/auto-claude" ui selftest12 --exec "//compact" >/dev/null 2>&1
-    bash "$ROOT/auto-claude" ui selftest12 --exec "plain text for claude" >/dev/null 2>&1
+    bash "$ROOT/pawl" ui selftest12 --exec "//compact" >/dev/null 2>&1
+    bash "$ROOT/pawl" ui selftest12 --exec "plain text for claude" >/dev/null 2>&1
     sleep 1
     check "ui: //compact sends /compact to Claude" grep -qx '/compact' "$TMP/claude-input.txt"
     check "ui: plain text goes to Claude" grep -q 'plain text for claude' "$TMP/claude-input.txt"
-    check "ui /help lists the commands" bash -c 'bash "$1" ui selftest12 --exec /help | grep -q "/reviewer \[slot\]"' _ "$ROOT/auto-claude"
+    check "ui /help lists the commands" bash -c 'bash "$1" ui selftest12 --exec /help | grep -q "/reviewer \[slot\]"' _ "$ROOT/pawl"
     # keyboard: the run list opens the selected run with Enter on an empty line
     U12="smoke-uikeys-$$"
     # (CI unset: Ink only draws the last frame when it thinks it runs in CI)
-    tmux new-session -d -s "$U12" -x 120 -y 36 "env -u CI AC_HOME='$AC_HOME' bash '$ROOT/auto-claude' ui selftest12; sleep 20"
+    tmux new-session -d -s "$U12" -x 120 -y 36 "env -u CI AC_HOME='$AC_HOME' bash '$ROOT/pawl' ui selftest12; sleep 20"
     screen_has() { local i; for i in 1 2 3 4 5 6 7 8 9 10; do tmux capture-pane -p -t "$U12" | grep -q "$1" && return 0; sleep 1; done; return 1; }
-    screen_has "auto-claude ac-selftest12"
+    screen_has "pawl pawl-selftest12"
     tmux send-keys -t "$U12" -l "/sessions"; sleep 0.5; tmux send-keys -t "$U12" Enter
-    check "ui: /sessions shows the run list" screen_has "auto-claude · runs"
+    check "ui: /sessions shows the run list" screen_has "pawl · runs"
     tmux send-keys -t "$U12" Enter
-    check "ui: Enter in the run list opens the selected run" screen_has "auto-claude ac-selftest12"
+    check "ui: Enter in the run list opens the selected run" screen_has "pawl pawl-selftest12"
     tmux kill-session -t "$U12" 2>/dev/null
-    bash "$ROOT/auto-claude" ui selftest12 --exec "/stop after-milestone" >/dev/null 2>&1
-    check "ui /stop after-milestone records the request" [ -f "$AC_HOME/state/ac-selftest12/stop-requested" ]
-    bash "$ROOT/auto-claude" ui selftest12 --exec "/stop" >/dev/null 2>&1
-    check "ui /stop (confirmed by --exec) ends the run" bash -c '! tmux has-session -t ac-selftest12 2>/dev/null' _
+    bash "$ROOT/pawl" ui selftest12 --exec "/stop after-milestone" >/dev/null 2>&1
+    check "ui /stop after-milestone records the request" [ -f "$AC_HOME/state/pawl-selftest12/stop-requested" ]
+    bash "$ROOT/pawl" ui selftest12 --exec "/stop" >/dev/null 2>&1
+    check "ui /stop (confirmed by --exec) ends the run" bash -c '! tmux has-session -t pawl-selftest12 2>/dev/null' _
   fi
-  bash "$ROOT/auto-claude" stop selftest12 >/dev/null 2>&1
+  bash "$ROOT/pawl" stop selftest12 >/dev/null 2>&1
   rm -f "$AC_HOME/repos/runrepo.env"
   unset NOTIFY_DRYRUN
 else
@@ -469,20 +469,20 @@ read -r a; echo "TRUST-ANSWERED" > "$TMP/trust-answer.txt"; cat
 EOF
   chmod +x "$TMP/bin/claude"
   rm -f "$TMP/trust-answer.txt"
-  OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/auto-claude" start "$T13" --goal x --name trust1 </dev/null 2>&1)"
+  OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/pawl" start "$T13" --goal x --name trust1 </dev/null 2>&1)"
   sleep 1
   check "trust: without --trust and a terminal it is not answered" [ ! -f "$TMP/trust-answer.txt" ]
   check "trust: start says the run waits and how to answer" grep -q 'run waits until it is answered' <<<"$OUT"
-  bash "$ROOT/auto-claude" stop trust1 >/dev/null 2>&1
-  OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/auto-claude" start "$T13" --goal x --name trust2 --trust </dev/null 2>&1)"
+  bash "$ROOT/pawl" stop trust1 >/dev/null 2>&1
+  OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/pawl" start "$T13" --goal x --name trust2 --trust </dev/null 2>&1)"
   for _ in 1 2 3 4 5; do [ -f "$TMP/trust-answer.txt" ] && break; sleep 1; done
   check "trust: --trust answers the question" [ -f "$TMP/trust-answer.txt" ]
-  check "trust: logged" grep -q 'Workspace trust for .* accepted' "$AC_HOME/state/ac-trust2/watchdog.log"
-  bash "$ROOT/auto-claude" stop trust2 >/dev/null 2>&1
+  check "trust: logged" grep -q 'Workspace trust for .* accepted' "$AC_HOME/state/pawl-trust2/watchdog.log"
+  bash "$ROOT/pawl" stop trust2 >/dev/null 2>&1
   mkdir -p "$TMP/cc"; printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}\n' "$(cd "$T13" && pwd -P)" > "$TMP/cc/.claude.json"
-  OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/auto-claude" start "$T13" --goal x --name trust3 </dev/null 2>&1)"
+  OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/pawl" start "$T13" --goal x --name trust3 </dev/null 2>&1)"
   check "trust: an already trusted folder is not waited for" bash -c '! grep -q "Claude Code asks" <<<"$1"' _ "$OUT"
-  bash "$ROOT/auto-claude" stop trust3 >/dev/null 2>&1
+  bash "$ROOT/pawl" stop trust3 >/dev/null 2>&1
   unset NOTIFY_DRYRUN
 else
   echo "  --   tmux missing, skipped"
@@ -499,6 +499,30 @@ echo change13 >> "$R/README.md"
 PATH="$TMP/bin:$PATH" AC_REVIEWER=codex bash "$ROOT/review.sh" "$R" r13 >/dev/null 2>&1
 check "codex runs read-only with approval_policy=never" bash -c 'grep -qx "approval_policy=never" "$1" && grep -qx "read-only" "$1"' _ "$TMP/bin/codex-args.txt"
 git -C "$R" checkout -q README.md 2>/dev/null || true
+
+echo "[14] the rename (auto-claude -> pawl): old command, old run names, old settings file"
+check "auto-claude still works and runs pawl" bash -c 'bash "$1" version 2>/dev/null | grep -q "^pawl "' _ "$ROOT/auto-claude"
+L14="$TMP/legacyrepo"; mkdir -p "$L14"; git -C "$L14" init -q; echo x > "$L14/a"; git -C "$L14" add a; git -C "$L14" commit -qm x
+printf 'VERIFY_CMD="exit 4"\n' > "$L14/.auto-claude.env"
+bash "$ROOT/verify.sh" "$L14" manual >/dev/null 2>&1
+check "an old <repo>/.auto-claude.env is still read" [ $? -eq 1 ]
+printf 'VERIFY_CMD="true"\n' > "$L14/.pawl.env"
+bash "$ROOT/verify.sh" "$L14" manual >/dev/null 2>&1
+check ".pawl.env wins over .auto-claude.env" [ $? -eq 0 ]
+mkdir -p "$AC_HOME/state/ac-oldrun"; echo root > "$AC_HOME/state/ac-oldrun/base-sha"
+OUT="$(bash "$ROOT/pawl" set reviewer codex --session oldrun --run-only 2>&1)"
+check "a run from before the rename (ac-oldrun) is found by its short name" grep -qx 'REVIEWER="codex"' "$AC_HOME/state/ac-oldrun/settings.env"
+mkdir -p "$TMP/h1/.auto-claude"
+OUT="$(HOME="$TMP/h1" bash -c 'unset AC_HOME PAWL_HOME; . "$1"; echo "$AC_HOME"' _ "$ROOT/lib.sh")"
+check "an old ~/.auto-claude is used until install.sh moves it" [ "$OUT" = "$TMP/h1/.auto-claude" ]
+rm -rf "$AC_HOME/state/ac-oldrun"
+if command -v tmux >/dev/null 2>&1 && ! tmux list-sessions -F '#{session_name}' 2>/dev/null | grep -q '^ac-'; then
+  H2="$TMP/h2"; mkdir -p "$H2/.auto-claude/state"; echo 'REVIEWER="agy"' > "$H2/.auto-claude/config.env"
+  HOME="$H2" AC_HOME="" bash -c 'unset AC_HOME; bash "$1" --no-topic' _ "$ROOT/install.sh" >/dev/null 2>&1
+  check "install.sh moves ~/.auto-claude to ~/.pawl and keeps the settings" grep -qx 'REVIEWER="agy"' "$H2/.pawl/config.env"
+  check "install.sh leaves ~/.auto-claude as a link" [ -L "$H2/.auto-claude" ]
+  check "install.sh installs pawl and auto-claude" bash -c '[ -L "$1/.local/bin/pawl" ] && [ -L "$1/.local/bin/auto-claude" ]' _ "$H2"
+fi
 
 echo
 echo "Result: $PASS ok, $FAILN failed"

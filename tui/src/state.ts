@@ -1,12 +1,12 @@
-// state.ts - reads what the auto-claude Bash scripts leave in ~/.auto-claude/state/<session>/.
+// state.ts - reads what the pawl Bash scripts leave in ~/.pawl/state/<session>/.
 // The UI never writes the hook's counters, fingerprints or logs. Settings changes (/reviewer, /auto-push)
-// go through the auto-claude CLI, which writes state/<session>/settings.env.
+// go through the pawl CLI, which writes state/<session>/settings.env.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { homedir } from 'node:os';
 
-export const AC_HOME = process.env.AC_HOME || join(homedir(), '.auto-claude');
+export const AC_HOME = process.env.AC_HOME || process.env.PAWL_HOME || join(homedir(), '.pawl');
 export const STATE_ROOT = join(AC_HOME, 'state');
 
 // ---------------------------------------------------------------------------------------------------
@@ -53,10 +53,13 @@ export interface SessionInfo {
 	updated?: Date; // newest file in the state dir we care about
 }
 
+// Run names: tmux sessions "pawl-<name>"; runs started before the rename are "ac-<name>".
+export const isRunName = (s: string): boolean => /^(pawl|ac)-/.test(s);
+
 export function tmuxSessions(): string[] {
 	const out = run('tmux', ['list-sessions', '-F', '#{session_name}']);
 	if (!out) return [];
-	return out.split('\n').filter(s => s.startsWith('ac-'));
+	return out.split('\n').filter(isRunName);
 }
 
 export function listSessions(): SessionInfo[] {
@@ -64,7 +67,7 @@ export function listSessions(): SessionInfo[] {
 	const names = new Set<string>(alive);
 	try {
 		for (const d of readdirSync(STATE_ROOT)) {
-			if (d.startsWith('ac-') && existsSync(join(STATE_ROOT, d, 'base-sha'))) names.add(d);
+			if (isRunName(d) && existsSync(join(STATE_ROOT, d, 'base-sha'))) names.add(d);
 		}
 	} catch {
 		// no state dir yet
@@ -81,9 +84,11 @@ export function listSessions(): SessionInfo[] {
 }
 
 export function sessionOf(name: string): string {
-	if (name.startsWith('ac-')) return name;
+	if (isRunName(name)) return name;
 	const clean = name.replace(/[^A-Za-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-	return `ac-${clean}`;
+	// a run started before the rename keeps its "ac-" name
+	if (!existsSync(join(STATE_ROOT, `pawl-${clean}`)) && existsSync(join(STATE_ROOT, `ac-${clean}`))) return `ac-${clean}`;
+	return `pawl-${clean}`;
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -304,7 +309,7 @@ export interface Status {
 	reviewBlocks: number;
 	watchdog: boolean;
 	watchdogLast?: string;
-	stopRequested: boolean; // auto-claude stop --after-milestone is pending
+	stopRequested: boolean; // pawl stop --after-milestone is pending
 }
 
 export function readStatus(meta: SessionMeta, alive: boolean): Status {
@@ -389,5 +394,5 @@ export function logFiles(stateDir: string) {
 }
 
 export function repoName(meta: SessionMeta): string {
-	return meta.repo ? basename(meta.repo) : meta.session.replace(/^ac-/, '');
+	return meta.repo ? basename(meta.repo) : meta.session.replace(/^(pawl|ac)-/, '');
 }

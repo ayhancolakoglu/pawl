@@ -3,8 +3,8 @@
 # Hard checks for a repo. Exit 0 = passed, 1 = failed, 2 = not a Git repo.
 # --no-push: checks only, never push (used by stop-hook.sh, which pushes after the review).
 # --push-only: skip the checks, only run the AUTO_PUSH step (push + CI).
-# Detects the project type (Python/uv, Node, Rust) or uses VERIFY_CMD from .auto-claude.env or
-# ~/.auto-claude/repos/<folder>.env. Log: ~/.auto-claude/state/<session>/last-verify.log
+# Detects the project type (Python/uv, Node, Rust) or uses VERIFY_CMD from .pawl.env or
+# ~/.pawl/repos/<folder>.env. Log: ~/.pawl/state/<session>/last-verify.log
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -115,7 +115,7 @@ else
     step cargo-test cargo test
   fi
 fi
-[ "$DETECTED" -eq 1 ] || log "Note: no project checks detected (file check only). You can set VERIFY_CMD in .auto-claude.env."
+[ "$DETECTED" -eq 1 ] || log "Note: no project checks detected (file check only). You can set VERIFY_CMD in .pawl.env."
 fi # end of checks (skipped with --push-only)
 
 # ---- 3) Optional: push + CI (only if everything passed) -------------------------------------------

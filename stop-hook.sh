@@ -1,5 +1,5 @@
 #!/bin/bash
-# stop-hook.sh - called by the Claude Code Stop hook (only in auto-claude runs, see hook-settings.json).
+# stop-hook.sh - called by the Claude Code Stop hook (only in pawl runs, see hook-settings.json).
 # Reads the hook JSON from stdin. If the checks fail: prints {"decision":"block","reason":"..."} on stdout
 # so Claude keeps working. Stdout must contain ONLY this JSON.
 set -uo pipefail
@@ -7,7 +7,7 @@ set -uo pipefail
 
 INPUT="$(cat)"
 SESSION="${AC_SESSION:-}"
-# If Claude was not started via auto-claude (no AC_SESSION), the hook does nothing.
+# If Claude was not started via pawl (no AC_SESSION), the hook does nothing.
 [ -n "$SESSION" ] || exit 0
 
 json_get() {
@@ -38,7 +38,7 @@ if [ "$FP" != "$(cat "$SDIR/last-ok-fp" 2>/dev/null || true)" ]; then
     if [ "$BLOCKS" -gt "$MAX_HOOK_BLOCKS" ]; then
       # Notify only once, not on every further stop
       if [ "$BLOCKS" -eq $((MAX_HOOK_BLOCKS + 1)) ]; then
-        bash "$AC_BIN_DIR/notify.sh" "auto-claude: blocker ($NAME)" "Checks still failing after $MAX_HOOK_BLOCKS attempts. Please take a look: auto-claude attach" >/dev/null 2>&1 || true
+        bash "$AC_BIN_DIR/notify.sh" "pawl: blocker ($NAME)" "Checks still failing after $MAX_HOOK_BLOCKS attempts. Please take a look: pawl attach" >/dev/null 2>&1 || true
       fi
       exit 0
     fi
@@ -118,9 +118,9 @@ $TAIL"
   fi
 fi
 
-# ---- 4) Requested stop ("auto-claude stop --after-milestone") ----------------------------------------
+# ---- 4) Requested stop ("pawl stop --after-milestone") ----------------------------------------
 # Claude was asked to finish and commit the current milestone. Once the checks passed (step 1) and the
-# review and push are OK, the run ends: a detached "auto-claude stop" ends the session a few seconds after
+# review and push are OK, the run ends: a detached "pawl stop" ends the session a few seconds after
 # this hook has returned (detached, so it is not part of the process tree it kills).
 if [ -f "$SDIR/stop-requested" ]; then
   if [ "$REVIEW_STATE" = "ok" ] && [ "$PUSH_OK" = "1" ]; then
@@ -135,13 +135,13 @@ if [ -f "$SDIR/stop-requested" ]; then
     fi
     rm -f "$SDIR/stop-requested" "$SDIR/stop-commit-blocks"
     printf '%s %s\n' "$(ac_now)" "Stop after milestone: checks passed, ending the session" >> "$SDIR/watchdog.log"
-    bash "$AC_BIN_DIR/notify.sh" "auto-claude: $NAME" "Run finished after the milestone: checks passed.$REVIEW_NOTE$DIRTY Session ended." >/dev/null 2>&1 || true
+    bash "$AC_BIN_DIR/notify.sh" "pawl: $NAME" "Run finished after the milestone: checks passed.$REVIEW_NOTE$DIRTY Session ended." >/dev/null 2>&1 || true
     AC_STOP_QUIET=1 AC_STOP_REASON="after milestone" nohup perl -MPOSIX -e 'POSIX::setsid(); sleep 3; exec @ARGV' \
-      bash "$AC_BIN_DIR/auto-claude" stop "$SESSION" </dev/null >/dev/null 2>&1 &
+      bash "$AC_BIN_DIR/pawl" stop "$SESSION" </dev/null >/dev/null 2>&1 &
     exit 0
   elif [ ! -f "$SDIR/stop-notified" ]; then
     : > "$SDIR/stop-notified"
-    bash "$AC_BIN_DIR/notify.sh" "auto-claude: $NAME" "Stop after milestone requested, but not ended:$REVIEW_NOTE Check it and run: auto-claude stop" >/dev/null 2>&1 || true
+    bash "$AC_BIN_DIR/notify.sh" "pawl: $NAME" "Stop after milestone requested, but not ended:$REVIEW_NOTE Check it and run: pawl stop" >/dev/null 2>&1 || true
   fi
 fi
 
@@ -149,6 +149,6 @@ fi
 NKEY="$FP $REVIEW_NOTE"
 if [ "$NKEY" != "$(cat "$SDIR/last-notified-fp" 2>/dev/null || true)" ]; then
   printf '%s\n' "$NKEY" > "$SDIR/last-notified-fp"
-  bash "$AC_BIN_DIR/notify.sh" "auto-claude: $NAME" "Checks passed.$REVIEW_NOTE" >/dev/null 2>&1 || true
+  bash "$AC_BIN_DIR/notify.sh" "pawl: $NAME" "Checks passed.$REVIEW_NOTE" >/dev/null 2>&1 || true
 fi
 exit 0

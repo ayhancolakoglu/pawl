@@ -1,9 +1,9 @@
-// Bundles the UI into one file (dist/auto-claude-ui.mjs) so a run needs only Node, no npm install.
+// Bundles the UI into one file (dist/pawl-ui.mjs) so a run needs only Node, no npm install.
 import { build } from 'esbuild';
 
 await build({
 	entryPoints: ['src/main.tsx'],
-	outfile: 'dist/auto-claude-ui.mjs',
+	outfile: 'dist/pawl-ui.mjs',
 	bundle: true,
 	platform: 'node',
 	format: 'esm',

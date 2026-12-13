@@ -1,8 +1,8 @@
 {
-  "name": "auto-claude-ui",
+  "name": "pawl-ui",
   "version": "0.2.0",
   "private": true,
-  "description": "Terminal UI for auto-claude runs (Ink)",
+  "description": "Terminal UI for pawl runs (Ink)",
   "type": "module",
   "license": "MIT",
   "engines": {

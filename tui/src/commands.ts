@@ -1,5 +1,5 @@
 // commands.ts - the slash commands of the dashboard (/reviewer, /auto-push, /stop, ...).
-// Settings and run control go through the auto-claude CLI (AC_CLI), so the dashboard and the terminal
+// Settings and run control go through the pawl CLI (AC_CLI), so the dashboard and the terminal
 // commands always behave the same and write the same files.
 import { spawnSync } from 'node:child_process';
 import { statSync, writeFileSync } from 'node:fs';
@@ -49,7 +49,7 @@ export interface Hint {
 // ---------------------------------------------------------------------------------------------------
 export function cli(args: string[], timeout = 60_000): { ok: boolean; out: string } {
 	const bin = process.env.AC_CLI;
-	if (!bin) return { ok: false, out: 'AC_CLI is not set: start the dashboard with "auto-claude ui".' };
+	if (!bin) return { ok: false, out: 'AC_CLI is not set: start the dashboard with "pawl ui".' };
 	const r = spawnSync('bash', [bin, ...args], {
 		encoding: 'utf8',
 		timeout,
@@ -281,13 +281,13 @@ export const COMMANDS: Command[] = [
 	},
 	{
 		name: 'status',
-		summary: 'Status of all runs (auto-claude status)',
+		summary: 'Status of all runs (pawl status)',
 		run: () => cliResult(['status'], 'Status', 'output'),
 	},
 	{
 		name: 'settings',
 		aliases: ['config'],
-		summary: 'Show the settings files and values (auto-claude config)',
+		summary: 'Show the settings files and values (pawl config)',
 		run: () => cliResult(['config'], 'Settings', 'output'),
 	},
 	{
@@ -320,7 +320,7 @@ export const COMMANDS: Command[] = [
 		run: args => {
 			if (args.length === 0) return { kind: 'flash', text: 'Usage: /start [repo] --plan docs/PLAN.md  or  /start --goal "…"', tone: 'warn' };
 			const r = cli(['start', ...args], 30_000);
-			const m = r.out.match(/^Started: (ac-\S+)/m);
+			const m = r.out.match(/^Started: ((?:pawl|ac)-\S+)/m);
 			if (r.ok && m) return { kind: 'open', session: m[1] };
 			return { kind: 'output', title: 'Start', lines: r.out.split('\n'), tone: r.ok ? 'ok' : 'bad' };
 		},

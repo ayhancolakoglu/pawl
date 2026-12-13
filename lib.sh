@@ -1,8 +1,14 @@
 #!/bin/bash
-# lib.sh - shared helper functions for auto-claude (loaded via "source").
+# lib.sh - shared helper functions for pawl (loaded via "source").
 # Compatible with Bash 3.2 (the default Bash on macOS).
 
-AC_HOME="${AC_HOME:-$HOME/.auto-claude}"
+# Home of settings and run state: $PAWL_HOME, else ~/.pawl. Installs from before the rename keep
+# working from ~/.auto-claude until install.sh moves them.
+if [ -z "${AC_HOME:-}" ]; then
+  if [ -n "${PAWL_HOME:-}" ]; then AC_HOME="$PAWL_HOME"
+  elif [ ! -e "$HOME/.pawl" ] && [ -d "$HOME/.auto-claude" ]; then AC_HOME="$HOME/.auto-claude"
+  else AC_HOME="$HOME/.pawl"; fi
+fi
 AC_STATE_ROOT="$AC_HOME/state"
 # shellcheck disable=SC2034  # used by the scripts that source this file
 AC_VERSION="0.2.0"
@@ -34,13 +40,13 @@ ac_load_config() {
   ac_apply_env_overrides
 }
 
-# Values set by "auto-claude start" via the environment win over config.env and the per-repo files.
+# Values set by "pawl start" via the environment win over config.env and the per-repo files.
 ac_apply_env_overrides() {
   if [ -n "${AC_REVIEWER:-}" ]; then REVIEWER="$AC_REVIEWER"; fi
   if [ -n "${AC_AUTO_PUSH:-}" ]; then AUTO_PUSH="$AC_AUTO_PUSH"; fi
 }
 
-# Settings changed for a running session ("auto-claude set ..." or /reviewer, /auto-push in the dashboard)
+# Settings changed for a running session ("pawl set ..." or /reviewer, /auto-push in the dashboard)
 # live in state/<session>/settings.env and win over everything else. Only REVIEWER and AUTO_PUSH are read.
 ac_apply_session_settings() { # <session>
   local file="$AC_STATE_ROOT/$1/settings.env"
@@ -149,14 +155,14 @@ ac_bool() {
 
 # Reads optional per-repo settings. The files are NOT sourced; only a whitelist
 # of KEY=VALUE lines is read. Sources (later ones win):
-#   1. <repo>/.auto-claude.env
-#   2. ~/.auto-claude/repos/<folder-name>.env   (outside the repo, nothing needed inside it)
-# ac_load_repo_env <repo> [session]: inside an auto-claude run, (1) is read from the copy that
-# "auto-claude start" froze in state/<session>/repo-env.start, so Claude cannot weaken its own checks
-# (VERIFY_CMD, REVIEWER=none, MAX_HOOK_BLOCKS=0 ...) by editing .auto-claude.env during the run.
+#   1. <repo>/.pawl.env
+#   2. ~/.pawl/repos/<folder-name>.env   (outside the repo, nothing needed inside it)
+# ac_load_repo_env <repo> [session]: inside an pawl run, (1) is read from the copy that
+# "pawl start" froze in state/<session>/repo-env.start, so Claude cannot weaken its own checks
+# (VERIFY_CMD, REVIEWER=none, MAX_HOOK_BLOCKS=0 ...) by editing .pawl.env during the run.
 ac_load_repo_env() {
   local repo="$1" session="${2:-}" file inrepo
-  inrepo="$repo/.auto-claude.env"
+  inrepo="$(ac_repo_settings_file "$repo")"
   if [ -n "$session" ] && [ -f "$AC_STATE_ROOT/$session/repo-env.start" ]; then
     inrepo="$AC_STATE_ROOT/$session/repo-env.start"
   fi
@@ -167,7 +173,17 @@ ac_load_repo_env() {
   ac_apply_session_settings "$session"
 }
 
-# ~/.auto-claude/repos/<folder-name>.env for a repo path
+# <repo>/.pawl.env, or <repo>/.auto-claude.env from before the rename
+ac_repo_settings_file() {
+  if [ ! -f "$1/.pawl.env" ] && [ -f "$1/.auto-claude.env" ]; then printf '%s\n' "$1/.auto-claude.env"
+  else printf '%s\n' "$1/.pawl.env"; fi
+}
+
+# Run names: tmux sessions "pawl-<name>"; runs started before the rename are "ac-<name>".
+# shellcheck disable=SC2034  # used by pawl
+ac_session_re='^(pawl|ac)-'
+
+# ~/.pawl/repos/<folder-name>.env for a repo path
 ac_repo_env_file() { printf '%s/repos/%s.env\n' "$AC_HOME" "$(basename "$1")"; }
 
 # Runs a command with a time limit (macOS has no "timeout"). Usage: ac_run_timeout 60 cmd args...
@@ -188,7 +204,7 @@ ac_fingerprint() {
     } | ac_sha | cut -d' ' -f1 )
 }
 
-# Session base: the commit HEAD pointed to when "auto-claude start" ran (state/<session>/base-sha).
+# Session base: the commit HEAD pointed to when "pawl start" ran (state/<session>/base-sha).
 # "root" means the repo had no commits yet. verify.sh and review.sh compare against it so that every
 # commit made during the session is covered, not only the last one or the uncommitted changes.
 # ac_session_base <state-dir>: prints a tree-ish to diff against, or nothing if unknown (run inside the repo).
