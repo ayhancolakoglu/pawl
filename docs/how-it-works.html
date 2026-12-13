@@ -4,15 +4,15 @@
 body{background:transparent;font-family:'DejaVu Sans',Inter,system-ui,sans-serif;color:#cdd6f4}
 #card{width:860px;margin:0;background:#1e1e2e;border-radius:22px;padding:40px 44px 44px;position:relative}
 h1{font-size:15px;letter-spacing:.18em;text-transform:uppercase;color:#7f849c;font-weight:600;margin-bottom:22px}
-h1 b{color:#D97757}
+h1 b{color:#53E5AC}
 .row{display:flex;gap:14px;align-items:stretch}
 .step{background:#262637;border:1px solid #363650;border-radius:14px;padding:16px 18px;flex:1;position:relative}
-.n{display:inline-flex;width:26px;height:26px;border-radius:13px;background:#D97757;color:#1e1e2e;font-weight:700;font-size:14px;align-items:center;justify-content:center;margin-right:10px;vertical-align:middle}
+.n{display:inline-flex;width:26px;height:26px;border-radius:13px;background:#53E5AC;color:#1e1e2e;font-weight:700;font-size:14px;align-items:center;justify-content:center;margin-right:10px;vertical-align:middle}
 .t{font-weight:700;font-size:17px;vertical-align:middle;color:#eef0fb}
 .d{color:#a6adc8;font-size:13.5px;line-height:1.5;margin-top:8px}
 code{font-family:'DejaVu Sans Mono',monospace;font-size:12.5px;color:#f5c2a8;background:#2f2f45;padding:1px 6px;border-radius:5px}
 .arrow{height:30px;display:flex;justify-content:center;align-items:center;color:#585b70;font-size:20px}
-.claude{border:1.5px solid #D97757;background:linear-gradient(180deg,#2c2433,#262637)}
+.claude{border:1.5px solid #53E5AC;background:linear-gradient(180deg,#203a33,#262637)}
 .side{flex:0 0 250px;border-style:dashed}
 .gate{margin-top:26px;border:1.5px solid #45475a;border-radius:18px;padding:22px 20px 20px;position:relative}
 .gate-label{position:absolute;top:-13px;left:22px;background:#1e1e2e;padding:0 10px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#f9e2af;font-weight:700}
@@ -27,9 +27,9 @@ code{font-family:'DejaVu Sans Mono',monospace;font-size:12.5px;color:#f5c2a8;bac
 .done{background:#1f2b26;border-color:#3b5a48}
 .done .n{background:#a6e3a1}
 .back{margin-top:18px;text-align:center;font-size:13px;color:#a6adc8}
-.back span{color:#D97757;font-weight:700}
+.back span{color:#53E5AC;font-weight:700}
 </style></head><body><div id="card">
-<h1><b>pawl</b> · how a run works</h1>
+<h1><img src="assets/pawl-icon.png" style="height:30px;vertical-align:-8px;margin-right:8px"><b>pawl</b> · how a run works</h1>
 
 <div class="row">
  <div class="step"><span class="n">1</span><span class="t">pawl init</span>
@@ -49,8 +49,8 @@ code{font-family:'DejaVu Sans Mono',monospace;font-size:12.5px;color:#f5c2a8;bac
 <div class="gate"><div class="gate-label">Stop hook · the pawl</div>
  <div class="gstep">
   <div class="step"><span class="n">4</span><span class="t">Checks</span>
-   <div class="d">Forbidden files since the start, then lint, types and tests.</div></div>
-  <div class="fail"><b>Red →</b> the log goes back to Claude, who keeps working (up to 5×).</div>
+   <div class="d">Forbidden files, protected tests and check configs, then lint, types and tests.</div></div>
+  <div class="fail"><b>Red →</b> the log goes back to Claude, who keeps working (up to 5×).<br><b>Weakened tests/configs →</b> wait for your <code>/allow</code>.</div>
  </div>
  <div class="ok">✓ GREEN</div>
  <div class="gstep">

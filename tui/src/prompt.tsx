@@ -4,7 +4,7 @@ import React, { useRef, useState } from 'react';
 import { Box, Text, useInput, type Key } from 'ink';
 import { execute, findCommand, suggestions, type CmdContext, type CmdResult, type Suggestion } from './commands.js';
 
-export const ACCENT = '#D97757';
+export const ACCENT = '#53E5AC';
 export const MENU_MAX = 7;
 
 export interface PromptApi {

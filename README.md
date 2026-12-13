@@ -1,11 +1,19 @@
-# pawl
+<h1 align="center">
+  <img src="docs/assets/pawl-logo.png" alt="pawl" width="520">
+</h1>
 
-[![CI](https://github.com/ayhancolakoglu/pawl/actions/workflows/ci.yml/badge.svg)](https://github.com/ayhancolakoglu/pawl/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<h3 align="center">Your watchdog for autonomous coding</h3>
 
-**Autonomous Claude Code runs that only move forward when the checks pass.**
+<p align="center">
+  <strong>Autonomous Claude Code runs that only move forward when the checks pass.</strong><br>
+  <em>A pawl is the catch in a ratchet that lets it turn one way only: progress is kept, nothing slips back.</em>
+</p>
 
-*A pawl is the catch in a ratchet that lets it turn one way only: progress is kept, nothing slips back.*
+<p align="center">
+  <a href="https://github.com/ayhancolakoglu/pawl/actions/workflows/ci.yml"><img src="https://github.com/ayhancolakoglu/pawl/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/ayhancolakoglu/pawl/releases"><img src="https://img.shields.io/github/v/release/ayhancolakoglu/pawl?include_prereleases&color=53E5AC" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-53E5AC.svg" alt="License: MIT"></a>
+</p>
 
 ![The pawl dashboard: run status, Claude's screen and the slash command menu](docs/dashboard.png)
 
