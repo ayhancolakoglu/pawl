@@ -83,7 +83,34 @@ else
   log "OK  forbidden-files"
 fi
 
-# ---- 2) Project checks ----------------------------------------------------------------------------
+# ---- 2) Protected files: tests and check configs Claude must not loosen (see lib.sh) ---------------
+ac_protected_scan "$SDIR" > "$SDIR/protected.txt" 2>/dev/null || true
+ac_protected_pending "$SDIR/protected.txt" "$SDIR/protected-allowed" > "$SDIR/protected-pending.tmp"
+if [ -s "$SDIR/protected.txt" ]; then
+  log "Protected files changed since the session start:"
+  while IFS= read -r pline; do
+    IFS='	' read -r pc pk pp _ <<<"$pline"
+    if [ "$pc" = "block" ] && ! grep -Fxq "$pline" "$SDIR/protected-pending.tmp"; then
+      log "  $pp: $(ac_protected_label "$pk") (allowed by you)"
+    else
+      log "  $pp: $(ac_protected_label "$pk")"
+    fi
+  done < "$SDIR/protected.txt"
+fi
+if [ -s "$SDIR/protected-pending.tmp" ] && [ "$PROTECTED_MODE" = "block" ]; then
+  mv "$SDIR/protected-pending.tmp" "$SDIR/protected-blocked"
+  log "FAIL protected-files: these changes can weaken the checks and need the user's approval:"
+  while IFS='	' read -r _ pk pp _; do log "  $pp: $(ac_protected_label "$pk")"; done < "$SDIR/protected-blocked"
+  log "Undo them if they are not needed (do not delete or skip tests, do not loosen lint/type/test settings)."
+  log "If one is really needed, write down why in $SDIR/notes/assumptions.md and leave it: the user is notified and can allow it."
+  FAIL=1
+  FAILED_STEPS="$FAILED_STEPS protected-files"
+else
+  rm -f "$SDIR/protected-pending.tmp" "$SDIR/protected-blocked"
+  log "OK  protected-files"
+fi
+
+# ---- 3) Project checks ----------------------------------------------------------------------------
 DETECTED=0
 if [ -n "$VERIFY_CMD" ]; then
   DETECTED=1
@@ -118,7 +145,7 @@ fi
 [ "$DETECTED" -eq 1 ] || log "Note: no project checks detected (file check only). You can set VERIFY_CMD in .pawl.env."
 fi # end of checks (skipped with --push-only)
 
-# ---- 3) Optional: push + CI (only if everything passed) -------------------------------------------
+# ---- 4) Optional: push + CI (only if everything passed) -------------------------------------------
 if [ "$FAIL" -eq 0 ] && [ "$AUTO_PUSH" = "1" ] && [ "$MODE" != "--no-push" ]; then
   BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)"
   case "$BRANCH" in

@@ -97,6 +97,8 @@ function verifyBadge(status: Status): [Tone, string] {
 		case 'passed':
 			return ['ok', `passed ${hhmm(v.at)}`];
 		case 'failed':
+			if (v.failedSteps?.split(' ').includes('protected-files'))
+				return ['bad', `failed (${v.failedSteps}) ${hhmm(v.at)} · waiting for you: /allow list`];
 			return ['bad', `failed${v.failedSteps ? ` (${v.failedSteps})` : ''} ${hhmm(v.at)}`];
 		case 'running':
 			return ['busy', 'running…'];

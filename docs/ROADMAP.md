@@ -1,6 +1,6 @@
 # Roadmap to 1.0.0
 
-Status: 0.2.x (December 2026). This file plans what has to happen before pawl is tagged 1.0.0,
+Status: 0.3.x (December 2026). This file plans what has to happen before pawl is tagged 1.0.0,
 in the order it should land. Each numbered block below is meant to be one pull request.
 
 ## What 1.0.0 means
@@ -29,7 +29,8 @@ CHANGELOG. A real run on macOS with agy and codex works end to end.
       and a fix went through; agy `-p` gives a clean verdict without a terminal.
 - [ ] Popups in Claude (e.g. plugin recommendations) block a run, the watchdog does not close them:
       block 3.
-- [ ] Claude can change the repo settings and the project's tests and so weaken the checks: block 1.
+- [x] Claude can change the repo settings and the project's tests and so weaken the checks: block 1
+      (protected files, frozen `~/.pawl/repos/<folder>.env`).
 - [ ] The hook limit of 30 minutes can be too short for checks + two reviewers + CI: block 2.
 - [x] A "Known limitations" section in the README that names these points until they are fixed:
       added together with this roadmap.
@@ -40,7 +41,7 @@ Further gaps found in a fresh review are part of the blocks below.
 
 ## Must-have for 1.0.0
 
-### 1. Checks Claude cannot weaken (security)
+### 1. Checks Claude cannot weaken (security) ✓ done
 
 - **Freeze `~/.pawl/repos/<folder>.env` at start**, like `<repo>/.pawl.env` already is.
   Today Claude can edit it during a run (it is outside the repo but writable) and set

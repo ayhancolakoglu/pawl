@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **Protected files** (roadmap block 1): every check compares tests and check configs with the start of
+  the run. A deleted test, a new skip/only marker, a changed check config (lint, type, test, coverage,
+  CI workflows), changed check scripts/sections in `package.json`, `pyproject.toml`, `setup.cfg` or
+  `Cargo.toml`, or anything in `.claude/` or `.pawl.env` fails the check until you allow it with
+  `pawl allow-protected` or `/allow`; you are notified right away. Other test changes are reported.
+  The reviewers get the list to judge, the notification counts them. `PROTECTED_MODE=block|report|off`,
+  `PROTECTED_REGEX`.
+- `~/.pawl/repos/<folder>.env` is frozen at start like `.pawl.env`; change a running run with `pawl set`.
+- The run rules tell Claude not to weaken checks; `status` and the dashboard say when a run waits for
+  your approval.
+- README: Security section says what Claude can write, what the hook reads and what leaves the machine.
+
 ## 0.3.0
 
 - Renamed to **pawl**. The `auto-claude` command still works (it forwards to `pawl`), as do

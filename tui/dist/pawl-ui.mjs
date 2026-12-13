@@ -16548,6 +16548,25 @@ var REVIEWER_HINTS = [
     }
   },
   {
+    name: "allow",
+    args: "[list]",
+    summary: "Allow the test/check-config changes the run is waiting on (list: only show them)",
+    needsSession: !0,
+    argHints: () => [
+      { value: "list", note: "show what is waiting, allow nothing" }
+    ],
+    run: (args2, _raw, ctx) => {
+      let r = needRun(ctx);
+      if (r) return r;
+      let s = ctx.session, a = (args2[0] ?? "").toLowerCase().replace(/^--/, "");
+      return a === "list" ? cliResult(["allow-protected", s, "--list"], "Protected changes", "output") : a ? { kind: "flash", text: "Usage: /allow [list]", tone: "warn" } : {
+        kind: "confirm",
+        prompt: `Allow the protected changes in ${s} (tests, check configs)? See them first with /allow list.`,
+        run: () => cliResult(["allow-protected", s], "Allow", "output")
+      };
+    }
+  },
+  {
     name: "goal",
     args: "[condition]",
     summary: "Show the run's goal, or give it a new /goal (replaces the current one)",
@@ -16880,7 +16899,7 @@ function verifyBadge(status) {
     case "passed":
       return ["ok", `passed ${hhmm(v.at)}`];
     case "failed":
-      return ["bad", `failed${v.failedSteps ? ` (${v.failedSteps})` : ""} ${hhmm(v.at)}`];
+      return v.failedSteps?.split(" ").includes("protected-files") ? ["bad", `failed (${v.failedSteps}) ${hhmm(v.at)} \xB7 waiting for you: /allow list`] : ["bad", `failed${v.failedSteps ? ` (${v.failedSteps})` : ""} ${hhmm(v.at)}`];
     case "running":
       return ["busy", "running\u2026"];
     case "aborted":

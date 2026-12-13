@@ -32,6 +32,16 @@ FP="$(ac_fingerprint "$REPO")"
 # --no-push: pushing happens only after the review (step 3), never before it.
 if [ "$FP" != "$(cat "$SDIR/last-ok-fp" 2>/dev/null || true)" ]; then
   if ! bash "$AC_BIN_DIR/verify.sh" "$REPO" "$SESSION" --no-push >/dev/null 2>&1; then
+    # Protected changes wait for you: say so right away (once per set of changes), not only after the limit.
+    if [ -s "$SDIR/protected-blocked" ]; then
+      PKEY="$(ac_sha < "$SDIR/protected-blocked" | cut -d' ' -f1)"
+      if [ "$PKEY" != "$(cat "$SDIR/protected-notified" 2>/dev/null || true)" ]; then
+        echo "$PKEY" > "$SDIR/protected-notified"
+        PN="$(grep -c . "$SDIR/protected-blocked")"
+        PF="$(cut -f3 "$SDIR/protected-blocked" | head -n 3 | paste -sd, - | sed 's/,/, /g')"
+        bash "$AC_BIN_DIR/notify.sh" "pawl: approval needed ($NAME)" "Claude changed $PN protected file(s) that can weaken the checks: $PF. Allow with: pawl allow-protected $SESSION (or /allow in the dashboard)" >/dev/null 2>&1 || true
+      fi
+    fi
     BLOCKS="$(read_int "$SDIR/hook-blocks")"
     BLOCKS=$((BLOCKS + 1))
     echo "$BLOCKS" > "$SDIR/hook-blocks"
@@ -146,9 +156,13 @@ if [ -f "$SDIR/stop-requested" ]; then
 fi
 
 # ---- 5) Notification (only once per repo state and outcome) ---------------------------------------
+PROT_NOTE=""
+PN="$(grep -c . "$SDIR/protected.txt" 2>/dev/null || true)"
+case "$PN" in ''|0|*[!0-9]*) ;; 1) PROT_NOTE=" Claude changed 1 protected file (tests/check config, see the check log)." ;;
+  *) PROT_NOTE=" Claude changed $PN protected files (tests/check configs, see the check log)." ;; esac
 NKEY="$FP $REVIEW_NOTE"
 if [ "$NKEY" != "$(cat "$SDIR/last-notified-fp" 2>/dev/null || true)" ]; then
   printf '%s\n' "$NKEY" > "$SDIR/last-notified-fp"
-  bash "$AC_BIN_DIR/notify.sh" "pawl: $NAME" "Checks passed.$REVIEW_NOTE" >/dev/null 2>&1 || true
+  bash "$AC_BIN_DIR/notify.sh" "pawl: $NAME" "Checks passed.$REVIEW_NOTE$PROT_NOTE" >/dev/null 2>&1 || true
 fi
 exit 0
