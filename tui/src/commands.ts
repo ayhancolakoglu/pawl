@@ -313,6 +313,7 @@ export const COMMANDS: Command[] = [
 				{ value: '--goal', note: '"condition"' },
 				{ value: '--reviewer', note: 'agy | codex | agy,codex | none' },
 				{ value: '--push', note: 'push + CI after checks and review' },
+				{ value: '--trust', note: 'answer Claude Code\'s folder trust question with yes' },
 				{ value: '--name', note: 'session name' },
 			].filter(h => !used.has(h.value));
 		},
