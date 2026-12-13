@@ -133,7 +133,7 @@ One terminal for the whole run, built with [Ink](https://github.com/vadimdemedes
 | `/reviewer 1 agy` · `/reviewer 2 codex` · `/reviewer 2 none` | Set or clear one reviewer slot (a reviewer already in the other slot swaps) |
 | `/auto-push on` · `/auto-push off` · `/auto-push` | Push + CI after checks and review pass (no value toggles) |
 | `/stop` · `/stop after-milestone` | Stop right away (asks `[y/N]` first), or after the current milestone is done and committed |
-| `/goal <condition>` | Give Claude a new `/goal` (replaces the current one) |
+| `/goal` · `/goal <condition>` | Show the full goal of the run, or give Claude a new `/goal` (replaces the current one) |
 | `/send <text>` · `//<command>` | Send text exactly as typed, e.g. `/send /compact` or `//compact` |
 | `/attach` | Attach to the tmux session (`Ctrl+B`, `D` comes back to the dashboard) |
 | `/tab checks` | Show a tab (`claude`, `checks`, `review`, `push`, `watchdog`, `notes`) |

@@ -308,6 +308,9 @@ if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(
   printf 'OK  push\n== ci: gh run watch 1\nOK  ci\nRESULT: PASSED\n' > "$U/last-push.log"
   echo 1 > "$U/review-blocks"; echo 2 > "$U/hook-blocks"
   OUT="$(bash "$ROOT/auto-claude" ui --status ac-uitest 2>&1)"
+  check "ui --status: shows the goal" grep -q '^goal: *Build the CSV importer' <<<"$OUT"
+  check "ui /goal without a condition shows the goal" bash -c 'bash "$1" ui ac-uitest --exec /goal | grep -q "^Build the CSV importer$"' _ "$ROOT/auto-claude"
+  check "ui: no reviewer or empty goal file does not crash /goal" bash -c 'bash "$1" ui ac-uitest --exec "/goal" >/dev/null' _ "$ROOT/auto-claude"
   check "ui --status: checks passed" grep -q '^checks: *passed' <<<"$OUT"
   check "ui --status: reviewer verdicts per reviewer" grep -q '^review: *issues agy (Gemini)=ISSUES codex (ChatGPT)=OK' <<<"$OUT"
   check "ui --status: push + CI from last-push.log" grep -q '^push: *pushed ci=ok' <<<"$OUT"
@@ -402,6 +405,7 @@ if command -v tmux >/dev/null 2>&1; then
   check "set --session also saves the repo default" grep -qx 'REVIEWER="agy"' "$AC_HOME/repos/runrepo.env"
   bash "$ROOT/auto-claude" set auto-push on --session ac-selftest12 --run-only >/dev/null 2>&1
   check "--run-only leaves the repo default alone" bash -c '! grep -q AUTO_PUSH "$1"' _ "$AC_HOME/repos/runrepo.env"
+  check "status shows the run's goal" bash -c 'bash "$1" status | grep -q "^    Goal: selftest$"' _ "$ROOT/auto-claude"
   check "status shows the run's reviewer and auto-push" bash -c 'bash "$1" status | grep -q "Reviewer: agy   Auto-push: on"' _ "$ROOT/auto-claude"
   bash "$ROOT/auto-claude" send selftest12 "hello from send" >/dev/null 2>&1
   sleep 1
