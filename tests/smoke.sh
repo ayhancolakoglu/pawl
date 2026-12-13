@@ -6,6 +6,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 TMP="$(mktemp -d /tmp/auto-claude-smoketest.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 export AC_HOME="$TMP/home"; mkdir -p "$AC_HOME/state" "$TMP/bin"
+# A Git identity for the commits the tests make (CI machines have none configured)
+export GIT_AUTHOR_NAME=smoketest GIT_AUTHOR_EMAIL=smoketest@example.com
+export GIT_COMMITTER_NAME=smoketest GIT_COMMITTER_EMAIL=smoketest@example.com
 PASS=0; FAILN=0
 ok() { PASS=$((PASS+1)); echo "  ok   $1"; }
 bad() { FAILN=$((FAILN+1)); echo "  FAIL $1"; }
