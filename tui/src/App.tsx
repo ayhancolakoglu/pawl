@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Text, useApp, useInput, useStdout } from 'ink';
+import { Box, Text, useApp, useStdout, type Key } from 'ink';
+import type { CmdContext, CmdResult } from './commands.js';
+import { CommandMenu, PromptBox, useCommandLine } from './prompt.js';
 import { createHash } from 'node:crypto';
 import {
 	capturePane,
@@ -13,7 +15,6 @@ import {
 	readText,
 	releaseClaudeSize,
 	repoName,
-	sendToClaude,
 	stripAnsi,
 	tmuxSessions,
 	type SessionInfo,
@@ -21,10 +22,16 @@ import {
 	type Status,
 } from './state.js';
 
-export const ACCENT = '#D97757';
+import { ACCENT } from './prompt.js';
+export { ACCENT };
 
 // What the app asks main.tsx to do after it unmounts.
-export type ExitAction = { kind: 'quit' } | { kind: 'attach'; session: string };
+export type ExitAction =
+	| { kind: 'quit' }
+	| { kind: 'attach'; session: string }
+	| { kind: 'pick' }
+	| { kind: 'open'; session: string }
+	| { kind: 'run'; args: string[]; session?: string };
 
 // Sessions whose tmux window size the UI changed (main.tsx gives it back on exit and before attach).
 export const fittedSessions = new Set<string>();
@@ -334,19 +341,6 @@ function tabLines(tab: TabId, meta: SessionMeta, status: Status): { lines: strin
 }
 
 // ---------------------------------------------------------------------------------------------------
-// the message box ("i": type a message for Claude)
-// ---------------------------------------------------------------------------------------------------
-function InputBox({ value, width }: { value: string; width: number }) {
-	return (
-		<Box borderStyle="round" borderColor={ACCENT} paddingX={1} width={width}>
-			<Text color={ACCENT}>› </Text>
-			<Text wrap="truncate-start">{value}</Text>
-			<Text inverse> </Text>
-		</Box>
-	);
-}
-
-// ---------------------------------------------------------------------------------------------------
 // dashboard for one session
 // ---------------------------------------------------------------------------------------------------
 export interface DashboardProps {
@@ -355,11 +349,19 @@ export interface DashboardProps {
 	rows: number;
 	interactive?: boolean;
 	initialTab?: TabId;
-	onExit?: (a: ExitAction | { kind: 'pick' }) => void;
+	onExit?: (a: ExitAction) => void;
 }
 
+interface Output {
+	title: string;
+	lines: string[];
+	tone?: 'ok' | 'bad';
+}
+
+const FLASH_COLOR = { ok: 'green', bad: 'red', warn: 'yellow' } as const;
+
 export function Dashboard({ session, cols, rows, interactive = true, initialTab = 'claude', onExit }: DashboardProps) {
-	const meta = useMemo(() => loadMeta(session), [session]);
+	const [meta, setMeta] = useState(() => loadMeta(session));
 	const isAlive = () => tmuxSessions().includes(session);
 	const [status, setStatus] = useState<Status>(() => readStatus(meta, isAlive()));
 	const [pane, setPane] = useState<string[] | undefined>(() => capturePane(session));
@@ -368,13 +370,87 @@ export function Dashboard({ session, cols, rows, interactive = true, initialTab 
 	const [now, setNow] = useState(Date.now());
 	const [tab, setTab] = useState<TabId>(initialTab);
 	const [offset, setOffset] = useState(0);
-	const [input, setInput] = useState<string | null>(null);
-	const [flash, setFlash] = useState<string | null>(null);
+	const [output, setOutput] = useState<Output | null>(null);
+	const [flash, setFlash] = useState<{ text: string; tone?: 'ok' | 'bad' | 'warn' } | null>(null);
 	const [tick, setTick] = useState(0);
+	const flashTimer = useRef<NodeJS.Timeout | undefined>(undefined);
 
-	// layout: status bar 6 rows, tabs 1, panel border 2, footer 1 or input box 3; one spare row
-	const footerRows = input !== null ? 3 : 1;
-	const panelHeight = Math.max(3, rows - 6 - 1 - 2 - footerRows - 1);
+	const { exit } = useApp();
+	const done = (a: ExitAction) => {
+		onExit?.(a);
+		exit();
+	};
+	const flashMsg = (text: string, tone?: 'ok' | 'bad' | 'warn') => {
+		if (flashTimer.current) clearTimeout(flashTimer.current);
+		if (!text) return setFlash(null);
+		setFlash({ text, tone });
+		flashTimer.current = setTimeout(() => setFlash(null), 5000);
+	};
+	const reload = () => {
+		const m = loadMeta(session);
+		setMeta(m);
+		setStatus(readStatus(m, isAlive()));
+	};
+
+	const ctx: CmdContext = { session, alive: status.alive, reviewer: meta.reviewer, autoPush: meta.autoPush };
+	const goTab = (t: TabId) => {
+		setTab(t);
+		setOffset(0);
+		setOutput(null);
+	};
+	const onResult = (r: CmdResult) => {
+		switch (r.kind) {
+			case 'flash':
+				return flashMsg(r.text, r.tone);
+			case 'output':
+				setOutput({ title: r.title, lines: r.lines, tone: r.tone });
+				setOffset(Number.MAX_SAFE_INTEGER); // show it from the top
+				// a stop or a settings change shows up in the status bar right away
+				return reload();
+			case 'reload':
+				reload();
+				return flashMsg(r.text, 'ok');
+			case 'tab':
+				return goTab(r.tab);
+			case 'quit':
+			case 'pick':
+				return done({ kind: r.kind });
+			case 'open':
+				if (r.session === session) return flashMsg(`${session} is already open.`);
+				return done({ kind: 'open', session: r.session });
+			case 'attach':
+				return done({ kind: 'attach', session: r.session });
+			case 'run':
+				return done({ kind: 'run', args: r.args, session });
+			default:
+				return undefined;
+		}
+	};
+
+	const nav = (ch: string, key: Key, empty: boolean) => {
+		const idx = TABS.findIndex(t => t.id === tab);
+		const go = (i: number) => goTab(TABS[(i + TABS.length) % TABS.length].id);
+		if (key.escape) {
+			if (output) {
+				setOutput(null);
+				setOffset(0);
+			} else setOffset(0);
+		} else if (key.tab) go(key.shift ? idx - 1 : idx + 1);
+		else if (key.meta && /^[1-6]$/.test(ch)) go(Number(ch) - 1);
+		else if (empty && key.rightArrow) go(idx + 1);
+		else if (empty && key.leftArrow) go(idx - 1);
+		else if (key.upArrow) setOffset(o => Math.min(maxOffset, o + 1));
+		else if (key.downArrow) setOffset(o => Math.max(0, Math.min(o, maxOffset) - 1));
+		else if (key.pageUp) setOffset(o => Math.min(maxOffset, o + panelHeight - 1));
+		else if (key.pageDown) setOffset(o => Math.max(0, Math.min(o, maxOffset) - panelHeight + 1));
+		else if (key.home) setOffset(maxOffset);
+		else if (key.end) setOffset(0);
+	};
+
+	const api = useCommandLine({ ctx, active: interactive, onResult, onNav: (c, k, e) => nav(c, k, e), onQuit: () => done({ kind: 'quit' }) });
+
+	// layout: status bar 6 rows, tabs 1, panel border 2, menu, prompt box 3, hint 1; one spare row
+	const panelHeight = Math.max(3, rows - 6 - 1 - 2 - api.menuRows - 3 - 1 - 1);
 	const panelWidth = Math.max(10, cols - 4);
 
 	useEffect(() => {
@@ -385,6 +461,16 @@ export function Dashboard({ session, cols, rows, interactive = true, initialTab 
 		}, 2000);
 		return () => clearInterval(t);
 	}, [meta, interactive]);
+
+	// Settings can also change from a terminal ("auto-claude set ..."): re-read them every few seconds
+	useEffect(() => {
+		if (!interactive) return;
+		const t = setInterval(() => {
+			const m = loadMeta(session);
+			setMeta(old => (old.reviewer === m.reviewer && old.autoPush === m.autoPush && old.goal === m.goal ? old : m));
+		}, 10_000);
+		return () => clearInterval(t);
+	}, [session, interactive]);
 
 	useEffect(() => {
 		if (!interactive) return;
@@ -417,20 +503,18 @@ export function Dashboard({ session, cols, rows, interactive = true, initialTab 
 			fitted.current = '';
 			return;
 		}
-		if (tab !== 'claude') return;
+		if (tab !== 'claude' || output) return;
 		const key = `${panelWidth}x${panelHeight}`;
 		if (fitted.current === key && fittedSessions.has(session)) return;
 		fitted.current = key;
 		fittedSessions.add(session);
 		fitClaude(session, panelWidth, panelHeight);
-	}, [interactive, status.alive, tab, panelWidth, panelHeight, session, tick]);
-
-	const flashMsg = (m: string) => {
-		setFlash(m);
-		setTimeout(() => setFlash(null), 3000);
-	};
+	}, [interactive, status.alive, tab, output, panelWidth, panelHeight, session, tick]);
 
 	const content = useMemo(() => {
+		if (output) {
+			return { lines: wrapLines(output.lines, panelWidth - 2).map(colorLogLine), empty: '(no output)' };
+		}
 		if (tab === 'claude') {
 			return {
 				lines: pane ?? [],
@@ -440,80 +524,41 @@ export function Dashboard({ session, cols, rows, interactive = true, initialTab 
 		const t = tabLines(tab, meta, status);
 		return { lines: wrapLines(t.lines, panelWidth - 2).map(colorLogLine), empty: t.empty };
 		// tick re-reads the files every poll
-	}, [tab, pane, meta, status, panelWidth, tick]);
+	}, [tab, pane, meta, status, panelWidth, tick, output]);
 
 	const maxOffset = Math.max(0, content.lines.length - panelHeight);
-
-	const { exit } = useApp();
-	const done = (a: ExitAction | { kind: 'pick' }) => {
-		onExit?.(a);
-		exit();
-	};
-
-	useInput(
-		(ch, key) => {
-			if (input !== null) {
-				if (key.escape) setInput(null);
-				else if (key.return) {
-					const text = input.trim();
-					setInput(null);
-					if (text) flashMsg(sendToClaude(session, text) ? 'Sent to Claude.' : 'Could not send (session gone?).');
-				} else if (key.backspace || key.delete) setInput(input.slice(0, -1));
-				else if (ch && !key.ctrl && !key.meta) setInput(input + ch.replace(/[\r\n]+/g, ' '));
-				return;
-			}
-			const idx = TABS.findIndex(t => t.id === tab);
-			const go = (i: number) => {
-				setTab(TABS[(i + TABS.length) % TABS.length].id);
-				setOffset(0);
-			};
-			if (ch === 'q') done({ kind: 'quit' });
-			else if (/^[1-6]$/.test(ch)) go(Number(ch) - 1);
-			else if (key.tab || key.rightArrow) go(key.shift ? idx - 1 : idx + 1);
-			else if (key.leftArrow) go(idx - 1);
-			else if (key.upArrow || ch === 'k') setOffset(o => Math.min(maxOffset, o + 1));
-			else if (key.downArrow || ch === 'j') setOffset(o => Math.max(0, o - 1));
-			else if (key.pageUp || ch === 'u') setOffset(o => Math.min(maxOffset, o + panelHeight - 1));
-			else if (key.pageDown || ch === 'd') setOffset(o => Math.max(0, o - panelHeight + 1));
-			else if (ch === 'g' || key.home) setOffset(maxOffset);
-			else if (ch === 'G' || key.end) setOffset(0);
-			else if (ch === 's') done({ kind: 'pick' });
-			else if (ch === 'a') {
-				if (status.alive) done({ kind: 'attach', session });
-				else flashMsg('The session has ended, nothing to attach to.');
-			} else if (ch === 'i') {
-				if (status.alive) {
-					setTab('claude');
-					setOffset(0);
-					setInput('');
-				} else flashMsg('The session has ended.');
-			}
-		},
-		{ isActive: interactive },
-	);
-
 	const scrolled = Math.min(offset, maxOffset);
+	const placeholder = status.alive
+		? 'Message Claude, or / for commands (/reviewer, /auto-push, /stop, /help …)'
+		: 'Run ended. / for commands (/start, /sessions, /help …)';
 	return (
 		<Box flexDirection="column" width={cols}>
 			<StatusBar meta={meta} status={status} activity={activity.current} now={now} width={cols} />
-			<TabBar tab={tab} status={status} />
-			<Box borderStyle="round" borderColor="gray" flexDirection="column" width={cols}>
+			{output ? (
+				<Box paddingX={1}>
+					<Text inverse bold color={output.tone === 'bad' ? 'red' : ACCENT}>{` ${output.title} `}</Text>
+					<Text dimColor> Esc closes</Text>
+				</Box>
+			) : (
+				<TabBar tab={tab} status={status} />
+			)}
+			<Box borderStyle="round" borderColor={output ? (output.tone === 'bad' ? 'red' : ACCENT) : 'gray'} flexDirection="column" width={cols}>
 				<ScrollView lines={content.lines} height={panelHeight} offset={scrolled} empty={content.empty} />
 			</Box>
-			{input !== null ? (
-				<InputBox value={input} width={cols} />
-			) : (
-				<Box paddingX={1}>
-					{flash ? (
-						<Text color="yellow">{flash}</Text>
-					) : (
-						<Text dimColor wrap="truncate-end">
-							{scrolled > 0 ? `↑ ${scrolled} lines up (G: follow) · ` : ''}
-							1-6/tab switch · ↑↓ PgUp/PgDn scroll · i message Claude · a attach · s sessions · q quit
-						</Text>
-					)}
-				</Box>
-			)}
+			<CommandMenu api={api} width={cols} />
+			<PromptBox api={api} width={cols} placeholder={placeholder} />
+			<Box paddingX={1} height={1} overflow="hidden">
+				{flash ? (
+					<Text color={flash.tone ? FLASH_COLOR[flash.tone] : 'yellow'} wrap="truncate-end">
+						{flash.text}
+					</Text>
+				) : (
+					<Text dimColor wrap="truncate-end">
+						{scrolled > 0 ? `↑ ${scrolled} lines up (End: follow) · ` : ''}
+						Enter send · / commands · Tab switch tab · ↑↓ PgUp/PgDn scroll · /help · Ctrl+C quit
+					</Text>
+				)}
+			</Box>
 		</Box>
 	);
 }
@@ -521,11 +566,17 @@ export function Dashboard({ session, cols, rows, interactive = true, initialTab 
 // ---------------------------------------------------------------------------------------------------
 // session picker
 // ---------------------------------------------------------------------------------------------------
-export function SessionPicker({ onPick, onQuit }: { onPick: (s: string) => void; onQuit: () => void }) {
+export function SessionPicker({ onExit }: { onExit: (a: ExitAction) => void }) {
 	const [sessions, setSessions] = useState<SessionInfo[]>(() => listSessions());
 	const [sel, setSelState] = useState(0);
+	const [out, setOut] = useState<{ title: string; lines: string[]; tone?: 'ok' | 'bad' } | null>(null);
+	const [flash, setFlash] = useState<{ text: string; tone?: 'ok' | 'bad' | 'warn' } | null>(null);
+	const { exit } = useApp();
+	const { cols } = useTermSize();
 	// a ref as well, so keys that arrive in one chunk (e.g. Down + Enter) see the newest selection
 	const selRef = useRef(0);
+	const listRef = useRef(sessions);
+	listRef.current = sessions;
 	const setSel = (f: (s: number) => number) => {
 		selRef.current = f(selRef.current);
 		setSelState(selRef.current);
@@ -534,35 +585,97 @@ export function SessionPicker({ onPick, onQuit }: { onPick: (s: string) => void;
 		const t = setInterval(() => setSessions(listSessions()), 3000);
 		return () => clearInterval(t);
 	}, []);
-	useInput((ch, key) => {
-		if (ch === 'q' || key.escape) onQuit();
-		else if (key.upArrow || ch === 'k') setSel(s => Math.max(0, s - 1));
-		else if (key.downArrow || ch === 'j') setSel(s => Math.min(sessions.length - 1, s + 1));
-		else if (key.return && sessions[selRef.current]) onPick(sessions[selRef.current].name);
+	const done = (a: ExitAction) => {
+		onExit(a);
+		exit();
+	};
+	const onResult = (r: CmdResult) => {
+		switch (r.kind) {
+			case 'flash':
+				setFlash(r.text ? { text: r.text, tone: r.tone } : null);
+				return undefined;
+			case 'reload':
+				setFlash({ text: r.text, tone: 'ok' });
+				return undefined;
+			case 'output':
+				setOut({ title: r.title, lines: r.lines, tone: r.tone });
+				setSessions(listSessions());
+				return undefined;
+			case 'tab':
+				setFlash({ text: 'Open a run first (Enter on a run, or /open <name>).', tone: 'warn' });
+				return undefined;
+			case 'quit':
+				return done({ kind: 'quit' });
+			case 'pick':
+				return undefined;
+			case 'open':
+			case 'attach':
+				return done({ kind: r.kind, session: r.session });
+			case 'run':
+				return done({ kind: 'run', args: r.args });
+			default:
+				return undefined;
+		}
+	};
+	const api = useCommandLine({
+		ctx: { alive: false },
+		active: true,
+		onResult,
+		onQuit: () => done({ kind: 'quit' }),
+		onNav: (_ch, key, empty) => {
+			const list = listRef.current;
+			if (key.escape) {
+				if (out) setOut(null);
+				else done({ kind: 'quit' });
+			} else if (key.upArrow) setSel(s => Math.max(0, s - 1));
+			else if (key.downArrow) setSel(s => Math.min(list.length - 1, s + 1));
+			else if (key.return && empty && list[selRef.current]) done({ kind: 'open', session: list[selRef.current].name });
+		},
 	});
 	return (
-		<Box flexDirection="column" borderStyle="round" borderColor={ACCENT} paddingX={1}>
-			<Text bold color={ACCENT}>
-				✻ auto-claude · sessions
-			</Text>
-			<Text> </Text>
-			{sessions.length === 0 ? (
-				<Text dimColor>No auto-claude sessions yet. Start one with: auto-claude start &lt;repo&gt; --plan docs/PLAN.md</Text>
-			) : (
-				sessions.map((s, i) => (
-					<Box key={s.name}>
-						<Text color={i === sel ? ACCENT : undefined}>{i === sel ? '❯ ' : '  '}</Text>
-						<Text color={s.alive ? 'green' : 'gray'}>{s.alive ? '● ' : '○ '}</Text>
-						<Text bold={i === sel}>{s.name.padEnd(28)}</Text>
-						<Text dimColor>
-							{s.alive ? 'running' : 'ended  '}
-							{s.updated ? `   last activity ${ago(s.updated)} ago` : ''}
+		<Box flexDirection="column" width={cols}>
+			<Box flexDirection="column" borderStyle="round" borderColor={ACCENT} paddingX={1}>
+				<Text bold color={ACCENT}>
+					✻ auto-claude · runs
+				</Text>
+				<Text> </Text>
+				{sessions.length === 0 ? (
+					<Text dimColor>No runs yet. Start one here with /start --plan docs/PLAN.md (in a project folder), or /init &lt;dir&gt; for a new project.</Text>
+				) : (
+					sessions.map((s, i) => (
+						<Box key={s.name}>
+							<Text color={i === sel ? ACCENT : undefined}>{i === sel ? '❯ ' : '  '}</Text>
+							<Text color={s.alive ? 'green' : 'gray'}>{s.alive ? '● ' : '○ '}</Text>
+							<Text bold={i === sel}>{s.name.padEnd(28)}</Text>
+							<Text dimColor>
+								{s.alive ? 'running' : 'ended  '}
+								{s.updated ? `   last activity ${ago(s.updated)} ago` : ''}
+							</Text>
+						</Box>
+					))
+				)}
+				{out ? (
+					<Box flexDirection="column" marginTop={1}>
+						<Text bold color={out.tone === 'bad' ? 'red' : ACCENT}>
+							{out.title} <Text dimColor>(Esc closes)</Text>
 						</Text>
+						{out.lines.slice(-30).map((l, i) => (
+							<Text key={i} wrap="truncate-end">
+								{colorLogLine(l) || ' '}
+							</Text>
+						))}
 					</Box>
-				))
-			)}
-			<Text> </Text>
-			<Text dimColor>↑↓ select · Enter open · q quit</Text>
+				) : null}
+			</Box>
+			<CommandMenu api={api} width={cols} />
+			<PromptBox api={api} width={cols} placeholder="/start --plan docs/PLAN.md · /init <dir> · /doctor · /help" />
+			<Box paddingX={1}>
+				{flash ? (
+					<Text color={flash.tone ? FLASH_COLOR[flash.tone] : 'yellow'}>{flash.text}</Text>
+				) : (
+					<Text dimColor>↑↓ select · Enter open · / commands · Esc or Ctrl+C quit</Text>
+				)}
+			</Box>
 		</Box>
 	);
 }

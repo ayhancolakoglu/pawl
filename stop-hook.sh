@@ -56,8 +56,11 @@ fi
 # done for this state, so the next stop tries again; it never counts as "no issues".
 REVIEW_NOTE=""
 REVIEW_STATE="ok"
+REVIEWER="$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || printf '%s' "$REVIEWER")"
 if [ "$REVIEWER" != "none" ] && [ -n "$REVIEWER" ]; then
-  if [ "$FP" = "$(cat "$SDIR/last-review-fp" 2>/dev/null || true)" ]; then
+  # (cached per repo state and reviewer list: changing the reviewers during a run reviews again)
+  if [ "$FP" = "$(cat "$SDIR/last-review-fp" 2>/dev/null || true)" ] \
+     && [ "$REVIEWER" = "$(cat "$SDIR/last-review-reviewer" 2>/dev/null || echo "$REVIEWER")" ]; then
     REVIEW_STATE="$(cat "$SDIR/last-review-result" 2>/dev/null || echo ok)"
   else
     bash "$AC_BIN_DIR/review.sh" "$REPO" "$SESSION" >/dev/null 2>&1
@@ -70,6 +73,7 @@ if [ "$REVIEWER" != "none" ] && [ -n "$REVIEWER" ]; then
     if [ "$REVIEW_STATE" != "failed" ]; then
       echo "$FP" > "$SDIR/last-review-fp"
       echo "$REVIEW_STATE" > "$SDIR/last-review-result"
+      echo "$REVIEWER" > "$SDIR/last-review-reviewer"
     fi
     if [ "$REVIEW_STATE" = "issues" ]; then
       RB="$(read_int "$SDIR/review-blocks")"
