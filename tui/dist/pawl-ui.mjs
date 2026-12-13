@@ -16272,6 +16272,7 @@ function listSessions() {
   });
   return list.sort((a, b) => Number(b.alive) - Number(a.alive) || (b.updated?.getTime() ?? 0) - (a.updated?.getTime() ?? 0)), list;
 }
+var sessionTarget = (s) => `=${s}`, paneTarget = (s) => `=${s}:`;
 function sessionOf(name) {
   if (isRunName(name)) return name;
   let clean = name.replace(/[^A-Za-z0-9_-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
@@ -16281,7 +16282,7 @@ function unquote(s) {
   return s.startsWith("'") && s.endsWith("'") ? s.slice(1, -1) : s.replace(/\\(.)/g, "$1");
 }
 function loadMeta(session) {
-  let sd = join(STATE_ROOT, session), launch = readText(join(sd, "launch.sh")), repo = readText(join(sd, "repo")).trim() || run("tmux", ["display-message", "-p", "-t", session, "#{session_path}"])?.trim() || void 0;
+  let sd = join(STATE_ROOT, session), launch = readText(join(sd, "launch.sh")), repo = readText(join(sd, "repo")).trim() || run("tmux", ["display-message", "-p", "-t", paneTarget(session), "#{session_path}"])?.trim() || void 0;
   if (!repo) {
     let m = launch.match(/^cd (.+) \|\| exit 1$/m);
     m && (repo = unquote(m[1]));
@@ -16395,7 +16396,7 @@ function readStatus(meta, alive) {
   };
 }
 function capturePane(session, history = 1e3) {
-  let out = run("tmux", ["capture-pane", "-p", "-e", "-t", session, "-S", `-${history}`], 2e3);
+  let out = run("tmux", ["capture-pane", "-p", "-e", "-t", paneTarget(session), "-S", `-${history}`], 2e3);
   if (out === void 0) return;
   let lines = out.replace(/\n$/, "").split(`
 `);
@@ -16411,21 +16412,21 @@ function looksLikePrompt(lines) {
   return /Do you want to|Do you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel/i.test(tail);
 }
 function clientsAttached(session) {
-  let out = run("tmux", ["list-clients", "-t", session, "-F", "#{client_name}"]);
+  let out = run("tmux", ["list-clients", "-t", sessionTarget(session), "-F", "#{client_name}"]);
   return out ? out.split(`
 `).filter(Boolean).length : 0;
 }
 function sendToClaude(session, text) {
-  return run("tmux", ["send-keys", "-t", session, "-l", text]) === void 0 ? !1 : (setTimeout(() => run("tmux", ["send-keys", "-t", session, "Enter"]), 400), !0);
+  return run("tmux", ["send-keys", "-t", paneTarget(session), "-l", text]) === void 0 ? !1 : (setTimeout(() => run("tmux", ["send-keys", "-t", paneTarget(session), "Enter"]), 400), !0);
 }
 function sendKeyToClaude(session, key) {
-  return run("tmux", ["send-keys", "-t", session, key]) !== void 0;
+  return run("tmux", ["send-keys", "-t", paneTarget(session), key]) !== void 0;
 }
 function fitClaude(session, cols, rows) {
-  run("tmux", ["resize-window", "-t", session, "-x", String(cols), "-y", String(rows)]);
+  run("tmux", ["resize-window", "-t", paneTarget(session), "-x", String(cols), "-y", String(rows)]);
 }
 function releaseClaudeSize(session) {
-  run("tmux", ["set-option", "-w", "-u", "-t", session, "window-size"]);
+  run("tmux", ["set-option", "-w", "-u", "-t", paneTarget(session), "window-size"]);
 }
 function logFiles(stateDir) {
   return {
@@ -16733,6 +16734,16 @@ function suggestions(line, ctx) {
   let words = line.slice(sp + 1).split(" "), current = words[words.length - 1], before = words.slice(0, -1).filter(Boolean), prefix = line.slice(0, line.length - current.length);
   return cmd.argHints([...before, current], ctx).filter((h) => h.value.toLowerCase().startsWith(current.toLowerCase()) && h.value !== current).map((h) => ({ label: h.value, note: h.note, insert: `${prefix}${h.value}`, runnable: !0 }));
 }
+function argIsComplete(line, ctx) {
+  let sp = line.indexOf(" ");
+  if (!line.startsWith("/") || line.startsWith("//") || sp === -1) return !1;
+  let cmd = findCommand(line.slice(1, sp));
+  if (!cmd?.argHints) return !1;
+  let words = line.slice(sp + 1).split(" "), current = words[words.length - 1];
+  if (!current) return !1;
+  let before = words.slice(0, -1).filter(Boolean);
+  return cmd.argHints([...before, current], ctx).some((h) => h.value.toLowerCase() === current.toLowerCase());
+}
 function execute(line, ctx) {
   let text = line.trim();
   if (!text) return { kind: "flash", text: "" };
@@ -16765,10 +16776,10 @@ function execute(line, ctx) {
 // src/prompt.tsx
 var import_jsx_runtime = __toESM(require_jsx_runtime(), 1), ACCENT = "#53E5AC", MENU_MAX = 7, HISTORY = [], execTyped = (line) => !!findCommand(line.trim().slice(1));
 function useCommandLine({ ctx, active, onResult, onNav, onQuit }) {
-  let [input, setInputState] = (0, import_react29.useState)(""), [menuSel, setMenuSelState] = (0, import_react29.useState)(0), [confirm, setConfirm] = (0, import_react29.useState)(), inputRef = (0, import_react29.useRef)(""), selRef = (0, import_react29.useRef)(0), hist = (0, import_react29.useRef)(-1), setInput = (v) => {
-    inputRef.current = v, setInputState(v), selRef.current = 0, setMenuSelState(0);
+  let [input, setInputState] = (0, import_react29.useState)(""), [menuSel, setMenuSelState] = (0, import_react29.useState)(0), [confirm, setConfirm] = (0, import_react29.useState)(), inputRef = (0, import_react29.useRef)(""), selRef = (0, import_react29.useRef)(0), hist = (0, import_react29.useRef)(-1), picked = (0, import_react29.useRef)(!1), setInput = (v) => {
+    inputRef.current = v, setInputState(v), selRef.current = 0, picked.current = !1, setMenuSelState(0);
   }, setSel = (n) => {
-    selRef.current = n, setMenuSelState(n);
+    selRef.current = n, picked.current = !0, setMenuSelState(n);
   }, shown = suggestions(input, ctx).slice(0, MENU_MAX), run2 = (line) => {
     line.trim() && HISTORY[HISTORY.length - 1] !== line.trim() && HISTORY.push(line.trim()), hist.current = -1, setInput("");
     let r = execute(line, ctx);
@@ -16797,7 +16808,7 @@ function useCommandLine({ ctx, active, onResult, onNav, onQuit }) {
             s.runnable ? run2(s.insert.trim()) : setInput(s.insert);
             return;
           }
-          if (!typing && !/\s$/.test(cur)) {
+          if (!typing && !/\s$/.test(cur) && (picked.current || !argIsComplete(cur, ctx))) {
             run2(s.insert);
             return;
           }
@@ -17366,7 +17377,7 @@ async function interactive(args2) {
 Press Enter to go back to the dashboard\u2026 `), spawnSync2("bash", ["-c", "read -r _"], { stdio: "inherit" }), session = n.session;
       continue;
     }
-    process.env.TMUX ? spawnSync2("tmux", ["switch-client", "-t", n.session], { stdio: "inherit" }) : spawnSync2("tmux", ["attach", "-t", n.session], { stdio: "inherit" }), session = n.session, tab2 = "claude";
+    process.env.TMUX ? spawnSync2("tmux", ["switch-client", "-t", sessionTarget(n.session)], { stdio: "inherit" }) : spawnSync2("tmux", ["attach", "-t", sessionTarget(n.session)], { stdio: "inherit" }), session = n.session, tab2 = "claude";
   }
 }
 function execOnce(line, session) {

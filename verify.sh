@@ -111,33 +111,42 @@ else
 fi
 
 # ---- 3) Project checks ----------------------------------------------------------------------------
+# A check that ran at the session start keeps running: has <file> [grep -E pattern] looks at the file now
+# AND at the session base, so removing ruff from pyproject.toml or the "test" script from package.json
+# does not quietly drop that check.
+has() { # <file> [pattern]
+  local f="$1" pat="${2:-}"
+  if [ -f "$f" ] && { [ -z "$pat" ] || grep -Eq -- "$pat" "$f" 2>/dev/null; }; then return 0; fi
+  [ -n "$BASE" ] && git cat-file -e "$BASE:$f" 2>/dev/null || return 1
+  [ -z "$pat" ] || git show "$BASE:$f" 2>/dev/null | grep -Eq -- "$pat"
+}
 DETECTED=0
 if [ -n "$VERIFY_CMD" ]; then
   DETECTED=1
   step custom bash -c "$VERIFY_CMD"
 else
-  if [ -f pyproject.toml ] && command -v uv >/dev/null 2>&1; then
+  if has pyproject.toml && command -v uv >/dev/null 2>&1; then
     DETECTED=1
-    if grep -q 'ruff' pyproject.toml 2>/dev/null || [ -f ruff.toml ] || [ -f .ruff.toml ]; then
+    if has pyproject.toml 'ruff' || has ruff.toml || has .ruff.toml; then
       step ruff-check uv run ruff check .
       step ruff-format uv run ruff format --check .
     fi
-    if grep -Eq '^\[tool\.mypy\]' pyproject.toml 2>/dev/null || [ -f mypy.ini ]; then
+    if has pyproject.toml '^\[tool\.mypy\]' || has mypy.ini; then
       if grep -Eq '^files[[:space:]]*=' pyproject.toml 2>/dev/null; then
         step mypy uv run mypy
       else
         step mypy uv run mypy .
       fi
     fi
-    if grep -q 'pytest' pyproject.toml 2>/dev/null || [ -d tests ]; then
+    if has pyproject.toml 'pytest' || [ -d tests ] || { [ -n "$BASE" ] && git cat-file -e "$BASE:tests" 2>/dev/null; }; then
       step pytest uv run pytest
     fi
   fi
-  if [ -f package.json ] && grep -q '"test"' package.json 2>/dev/null && ! grep -q 'no test specified' package.json 2>/dev/null; then
+  if has package.json '"test"[[:space:]]*:' && ! { [ -f package.json ] && grep -q 'no test specified' package.json 2>/dev/null; }; then
     DETECTED=1
     step npm-test env CI=1 npm test --silent
   fi
-  if [ -f Cargo.toml ] && command -v cargo >/dev/null 2>&1; then
+  if has Cargo.toml && command -v cargo >/dev/null 2>&1; then
     DETECTED=1
     step cargo-test cargo test
   fi
@@ -152,13 +161,19 @@ if [ "$FAIL" -eq 0 ] && [ "$AUTO_PUSH" = "1" ] && [ "$MODE" != "--no-push" ]; th
     main|master|HEAD)
       log "Note: AUTO_PUSH skipped (branch '$BRANCH' - never push automatically to main/master/detached HEAD)." ;;
     *)
+      # Push to the branch of the same name on its remote, never to whatever the upstream points at:
+      # a feature branch created from origin/main tracks origin/main, and a plain "git push" could
+      # update main (push.default=upstream) or fail (simple).
       PUSH_NEEDED=0
-      if git rev-parse --abbrev-ref '@{upstream}' >/dev/null 2>&1; then
-        [ "$(git rev-list --count '@{upstream}..HEAD' 2>/dev/null || echo 0)" -gt 0 ] && PUSH_NEEDED=1
-        PUSH_CMD=(git push)
-      elif git remote get-url origin >/dev/null 2>&1; then
-        PUSH_NEEDED=1
-        PUSH_CMD=(git push -u origin HEAD)
+      REMOTE="$(git config "branch.$BRANCH.remote" 2>/dev/null || true)"
+      case "$REMOTE" in ''|.) REMOTE=origin ;; esac
+      if git remote get-url "$REMOTE" >/dev/null 2>&1; then
+        if git rev-parse -q --verify "refs/remotes/$REMOTE/$BRANCH" >/dev/null 2>&1; then
+          [ "$(git rev-list --count "refs/remotes/$REMOTE/$BRANCH..HEAD" 2>/dev/null || echo 0)" -gt 0 ] && PUSH_NEEDED=1
+        else
+          PUSH_NEEDED=1
+        fi
+        PUSH_CMD=(git push -u "$REMOTE" "HEAD:refs/heads/$BRANCH")
       fi
       if [ "$PUSH_NEEDED" -eq 1 ]; then
         step push "${PUSH_CMD[@]}"

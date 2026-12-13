@@ -2,7 +2,7 @@
 // plain text goes to Claude, /commands run pawl commands, with a completion menu.
 import React, { useRef, useState } from 'react';
 import { Box, Text, useInput, type Key } from 'ink';
-import { execute, findCommand, suggestions, type CmdContext, type CmdResult, type Suggestion } from './commands.js';
+import { argIsComplete, execute, findCommand, suggestions, type CmdContext, type CmdResult, type Suggestion } from './commands.js';
 
 export const ACCENT = '#53E5AC';
 export const MENU_MAX = 7;
@@ -35,14 +35,17 @@ export function useCommandLine({ ctx, active, onResult, onNav, onQuit }: PromptO
 	const inputRef = useRef('');
 	const selRef = useRef(0);
 	const hist = useRef(-1);
+	const picked = useRef(false); // an entry of the menu was chosen with the arrow keys
 	const setInput = (v: string) => {
 		inputRef.current = v;
 		setInputState(v);
 		selRef.current = 0;
+		picked.current = false;
 		setMenuSelState(0);
 	};
 	const setSel = (n: number) => {
 		selRef.current = n;
+		picked.current = true;
 		setMenuSelState(n);
 	};
 
@@ -92,8 +95,9 @@ export function useCommandLine({ ctx, active, onResult, onNav, onQuit }: PromptO
 						else setInput(s.insert);
 						return;
 					}
-					if (!typing && !/\s$/.test(cur)) {
-						// "/auto-push of" + Enter: take the highlighted value
+					if (!typing && !/\s$/.test(cur) && (picked.current || !argIsComplete(cur, ctx))) {
+						// "/auto-push of" + Enter: take the highlighted value ("/reviewer agy" runs as typed
+						// unless another entry was picked with the arrow keys)
 						run(s.insert);
 						return;
 					}

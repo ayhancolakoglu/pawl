@@ -141,7 +141,7 @@ session_of() { # name -> tmux session
   case "$n" in pawl-*|ac-*) echo "$n"; return ;; esac
   n="$(ac_sanitize_name "$n")"
   # a run started before the rename keeps its "ac-" name
-  if ! tmux has-session -t "pawl-$n" 2>/dev/null && { tmux has-session -t "ac-$n" 2>/dev/null || [ -d "$AC_STATE_ROOT/ac-$n" ]; } \
+  if ! tmux has-session -t "=pawl-$n" 2>/dev/null && { tmux has-session -t "=ac-$n" 2>/dev/null || [ -d "$AC_STATE_ROOT/ac-$n" ]; } \
      && [ ! -d "$AC_STATE_ROOT/pawl-$n" ]; then echo "ac-$n"; else echo "pawl-$n"; fi
 }
 list_sessions() { tmux list-sessions -F '#{session_name}' 2>/dev/null | grep -E "$ac_session_re" || true; }
@@ -195,10 +195,15 @@ cmd_start() {
     if [ -f "$repo/docs/PLAN.md" ]; then die "please provide --plan docs/PLAN.md or --goal \"...\"."; fi
     die "please provide --goal \"...\" or --plan <file> (no docs/PLAN.md yet? create one with: pawl init $repo_arg)."
   fi
-  local s sd
-  s="$(session_of "${name:-$(basename "$repo")}")"
+  local s sd n
+  # A new run is always "pawl-<name>" (session_of would pick "ac-<name>" again for a repo that had a run
+  # before the rename); only a still running old "ac-" run of that name counts as already running.
+  n="${name:-$(basename "$repo")}"; n="${n#pawl-}"; n="${n#ac-}"; n="$(ac_sanitize_name "$n")"
+  [ -n "$n" ] || die "please give a session name with letters or digits (--name NAME)."
+  s="pawl-$n"
   sd="$AC_STATE_ROOT/$s"
-  if tmux has-session -t "$s" 2>/dev/null; then die "session $s is already running. Use 'pawl attach $s' or 'pawl stop $s'."; fi
+  if tmux has-session -t "=$s" 2>/dev/null; then die "session $s is already running. Use 'pawl attach $s' or 'pawl stop $s'."; fi
+  if tmux has-session -t "=ac-$n" 2>/dev/null; then die "session ac-$n (from before the rename) is still running. Use 'pawl attach ac-$n' or 'pawl stop ac-$n'."; fi
   mkdir -p "$sd"
   # Freeze <repo>/.pawl.env for this run (the hook reads this copy, not the live file)
   local repofile; repofile="$(ac_repo_settings_file "$repo")"
@@ -321,7 +326,7 @@ claude_trusted() {
 handle_trust() {
   local s="$1" sd="$2" root="$3" flag="$4" pane ans=""
   for _ in $(seq 1 "${AC_TRUST_WAIT:-15}"); do
-    pane="$(tmux capture-pane -p -t "$s" 2>/dev/null || true)"
+    pane="$(tmux capture-pane -p -t "=$s:" 2>/dev/null || true)"
     if printf '%s' "$pane" | grep -Eiq 'Do you trust|trust (the files in )?this folder'; then break; fi
     pane=""
     sleep 1
@@ -335,7 +340,7 @@ handle_trust() {
     case "$ans" in y|Y|yes|YES) flag=1 ;; esac
   fi
   if [ "$flag" -eq 1 ]; then
-    tmux send-keys -t "$s" Enter
+    tmux send-keys -t "=$s:" Enter
     printf '%s %s\n' "$(ac_now)" "Workspace trust for $root accepted at start" >> "$sd/watchdog.log"
     echo "Trusted $root in Claude Code (Claude Code remembers this for the folder)."
   else
@@ -376,9 +381,9 @@ cmd_allow_protected() {
   echo 0 > "$sd/hook-blocks"
   printf '%s %s\n' "$(ac_now)" "Protected changes allowed by the user: $(printf '%s\n' "$pending" | cut -f3 | paste -sd' ' -)" >> "$sd/watchdog.log"
   echo "Allowed. A later change to these files needs a new approval."
-  if tmux has-session -t "$s" 2>/dev/null; then
-    tmux send-keys -t "$s" -l "The human allowed your changes to these protected files: $(printf '%s\n' "$pending" | cut -f3 | paste -sd, - | sed 's/,/, /g'). Carry on with the goal." 2>/dev/null \
-      && sleep 0.3 && tmux send-keys -t "$s" Enter 2>/dev/null && echo "Told Claude to carry on."
+  if tmux has-session -t "=$s" 2>/dev/null; then
+    tmux send-keys -t "=$s:" -l "The human allowed your changes to these protected files: $(printf '%s\n' "$pending" | cut -f3 | paste -sd, - | sed 's/,/, /g'). Carry on with the goal." 2>/dev/null \
+      && sleep 0.3 && tmux send-keys -t "=$s:" Enter 2>/dev/null && echo "Told Claude to carry on."
   fi
 }
 
@@ -386,8 +391,8 @@ cmd_attach() {
   need tmux "brew install tmux"
   local s; s="$(pick_session "${1:-}")"
   # "pawl ui" may have fitted the window to its panel; let tmux size it for this terminal again
-  tmux set-option -w -u -t "$s" window-size 2>/dev/null || true
-  exec tmux attach -t "$s"
+  tmux set-option -w -u -t "=$s:" window-size 2>/dev/null || true
+  exec tmux attach -t "=$s"
 }
 
 cmd_ui() {
@@ -402,7 +407,7 @@ cmd_ui() {
 session_repo() { # <session>: the repo of a run
   local r
   r="$(cat "$AC_STATE_ROOT/$1/repo" 2>/dev/null || true)"
-  [ -n "$r" ] || r="$(tmux display-message -p -t "$1" '#{session_path}' 2>/dev/null || true)"
+  [ -n "$r" ] || r="$(tmux display-message -p -t "=$1:" '#{session_path}' 2>/dev/null || true)"
   printf '%s\n' "$r"
 }
 
@@ -474,7 +479,7 @@ cmd_set() {
   case "$scope" in
     session)
       s="$(session_of "$target")"
-      [ -d "$AC_STATE_ROOT/$s" ] || tmux has-session -t "$s" 2>/dev/null || die "no run named $s (see: pawl status)."
+      [ -d "$AC_STATE_ROOT/$s" ] || tmux has-session -t "=$s" 2>/dev/null || die "no run named $s (see: pawl status)."
       repo="$(session_repo "$s")" ;;
     repo)
       if [ -d "$target" ]; then repo="$(cd "$target" && pwd -P)"; else repo="$target"; fi ;;
@@ -545,13 +550,13 @@ cmd_send() {
     -h|--help) help_for send; return 0 ;;
   esac
   # The first word is a run name only if such a run exists; otherwise everything is the message
-  if [ $# -ge 2 ] && tmux has-session -t "$(session_of "$1")" 2>/dev/null; then s="$(session_of "$1")"; shift
+  if [ $# -ge 2 ] && tmux has-session -t "=$(session_of "$1")" 2>/dev/null; then s="$(session_of "$1")"; shift
   else s="$(pick_session "")"; fi
-  tmux has-session -t "$s" 2>/dev/null || die "run $s is not active."
+  tmux has-session -t "=$s" 2>/dev/null || die "run $s is not active."
   local text="$*"
-  tmux send-keys -t "$s" -l "$text"
+  tmux send-keys -t "=$s:" -l "$text"
   sleep 0.5
-  tmux send-keys -t "$s" Enter
+  tmux send-keys -t "=$s:" Enter
   echo "Sent to $s."
 }
 
@@ -577,13 +582,13 @@ cmd_stop() {
   done
   s="$(pick_session "$name")"; sd="$AC_STATE_ROOT/$s"
   if [ "$after" -eq 1 ]; then
-    tmux has-session -t "$s" 2>/dev/null || die "session $s is not running."
+    tmux has-session -t "=$s" 2>/dev/null || die "session $s is not running."
     mkdir -p "$sd"
     ac_now > "$sd/stop-requested"
     rm -f "$sd/stop-commit-blocks" "$sd/stop-notified"
-    tmux send-keys -t "$s" -l "$STOP_MSG"
+    tmux send-keys -t "=$s:" -l "$STOP_MSG"
     sleep 1
-    tmux send-keys -t "$s" Enter
+    tmux send-keys -t "=$s:" Enter
     printf '%s %s\n' "$(ac_now)" "Stop after the current milestone requested" >> "$sd/watchdog.log"
     echo "Stop requested for $s: Claude finishes the current milestone and commits it."
     echo "The run ends by itself once the checks and the review pass (you get a notification)."
@@ -596,11 +601,11 @@ cmd_stop() {
     pkill -TERM -P "$wd" 2>/dev/null || true
     kill "$wd" 2>/dev/null || true
   fi
-  if ! tmux has-session -t "$s" 2>/dev/null; then echo "Session $s was not running."; return 0; fi
+  if ! tmux has-session -t "=$s" 2>/dev/null; then echo "Session $s was not running."; return 0; fi
   # Remember every process of the session (Claude, caffeinate, and a running Stop hook with verify.sh,
   # agy/codex or a push) before killing it: hook processes can outlive the tmux session otherwise.
-  for p in $(tmux list-panes -s -t "$s" -F '#{pane_pid}' 2>/dev/null); do pids="$pids $(proc_tree "$p")"; done
-  tmux kill-session -t "$s" 2>/dev/null || true
+  for p in $(tmux list-panes -s -t "=$s" -F '#{pane_pid}' 2>/dev/null); do pids="$pids $(proc_tree "$p")"; done
+  tmux kill-session -t "=$s" 2>/dev/null || true
   sleep 1
   for p in $pids; do if kill -0 "$p" 2>/dev/null; then left="$left $p"; n=$((n + 1)); fi; done
   if [ -n "$left" ]; then

@@ -252,11 +252,11 @@ ac_now() { date '+%Y-%m-%d %H:%M:%S'; }
 # PROTECTED_MODE=report never blocks, off turns the check off. PROTECTED_REGEX adds files that block
 # when they change.
 # ---------------------------------------------------------------------------------------------------
-AC_TEST_RE='(^|/)(tests?|__tests__|spec|specs)/|(^|/)test_[^/]*\.py$|_test\.(py|go|rs|rb)$|\.(test|spec)\.[cm]?[jt]sx?$|_spec\.rb$|Tests?\.(java|kt|cs|swift)$'
+AC_TEST_RE='(^|/)(tests?|__tests__|spec|specs)/|(^|/)test_[^/]*\.py$|(^|/)conftest\.py$|_test\.(py|go|rs|rb)$|\.(test|spec)\.[cm]?[jt]sx?$|_spec\.rb$|Tests?\.(java|kt|cs|swift)$'
 AC_CHECK_CONFIG_RE='(^|/)(\.?ruff\.toml|\.?mypy\.ini|pytest\.ini|tox\.ini|\.coveragerc|\.flake8|\.?pylintrc|pyrightconfig\.json|tsconfig[^/]*\.json|\.eslintrc[^/]*|eslint\.config\.[^/]*|\.eslintignore|\.prettierrc[^/]*|biome\.jsonc?|jest\.config\.[^/]*|vitest\.config\.[^/]*|karma\.conf\.[^/]*|\.mocharc[^/]*|\.nycrc[^/]*|clippy\.toml|\.golangci\.ya?ml|\.pre-commit-config\.ya?ml|codecov\.ya?ml)$|^\.github/workflows/'
 # Changed even when the file is new: these configure Claude Code or pawl itself.
 AC_AGENT_CONFIG_RE='^\.claude/|(^|/)\.pawl\.env$|(^|/)\.auto-claude\.env$'
-AC_SKIP_MARKER_RE='@pytest\.mark\.(skip|xfail)|pytest\.(skip|xfail)\(|@unittest\.(skip|expectedFailure)|(it|test|describe|context|suite)\.(skip|only|todo|fixme)[(]|(^|[^A-Za-z0-9_.])(xit|xdescribe|xtest|xcontext|fit|fdescribe)[(]|t\.Skip(Now|f)?[(]|#\[ignore|@(Disabled|Ignore)([^A-Za-z]|$)'
+AC_SKIP_MARKER_RE='@pytest\.mark\.(skip|xfail)|pytest\.(skip|xfail)\(|(^|[^A-Za-z0-9_])collect_ignore(_glob)?[[:space:]]*[+]?=|@unittest\.(skip|expectedFailure)|(it|test|describe|context|suite)\.(skip|only|todo|fixme)[(]|(^|[^A-Za-z0-9_.])(xit|xdescribe|xtest|xcontext|fit|fdescribe)[(]|t\.Skip(Now|f)?[(]|#\[ignore|@(Disabled|Ignore)([^A-Za-z]|$)'
 
 # _ac_check_sections <path> : the check-related part of a mixed file read from stdin
 _ac_check_sections() {
@@ -272,31 +272,45 @@ _ac_check_sections() {
   esac
 }
 
+# _ac_base_has_checks <base>: true if the session base already had tests or check configs. Then a NEW
+# check config (e.g. a pytest.ini next to pyproject.toml, which wins over it) blocks too; in a fresh
+# project (pawl init) creating the first configs is ordinary work and is only reported.
+_ac_base_has_checks() {
+  git ls-tree -r --name-only "$1" 2>/dev/null \
+    | grep -Eq "$AC_CHECK_CONFIG_RE|$AC_TEST_RE|(^|/)(package\.json|pyproject\.toml|setup\.cfg|Cargo\.toml)\$"
+}
+
 # ac_protected_scan <state-dir>: run inside the repo. Prints one line per protected change:
-#   <block|report> TAB <kind> TAB <path> TAB <id>     (id: SHA-1 of the file now, or "deleted")
+#   <block|report> TAB <kind> TAB <path> TAB <id>     (id: what an approval covers, "deleted" for a removal)
+# Renames count as a deletion plus a new file (--no-renames): moving a test or a config out of the
+# protected paths is a deletion. A file removed from Git but left on disk counts as deleted too.
 ac_protected_scan() {
-  local sdir="$1" base st p q old_exists before after id extra_re
+  local sdir="$1" base st p old_exists before after id extra_re had_checks=0
   [ "${PROTECTED_MODE:-block}" = "off" ] && return 0
   base="$(ac_session_base "$sdir")"
   [ -n "$base" ] || return 0
   extra_re="${PROTECTED_REGEX:-}"
-  { git -c core.quotepath=off diff --name-status -M "$base" 2>/dev/null
+  _ac_base_has_checks "$base" && had_checks=1
+  { git -c core.quotepath=off diff --name-status --no-renames "$base" 2>/dev/null
     git -c core.quotepath=off ls-files --others --exclude-standard 2>/dev/null | sed 's/^/A	/'
-  } | sort -u | while IFS='	' read -r st p q; do
+  } | sort -u | while IFS='	' read -r st p; do
     [ -n "$p" ] || continue
-    old="$p"; case "$st" in R*|C*) p="$q" ;; esac
-    old_exists=0; git cat-file -e "$base:$old" 2>/dev/null && old_exists=1
-    if [ -e "$p" ]; then id="$(ac_sha < "$p" | cut -d' ' -f1)"; else id="deleted"; fi
+    old_exists=0; git cat-file -e "$base:$p" 2>/dev/null && old_exists=1
+    if [ "$st" = "D" ] || [ ! -e "$p" ]; then id="deleted"; else id="$(ac_sha < "$p" | cut -d' ' -f1)"; fi
     if printf '%s\n' "$p" | grep -Eq "$AC_AGENT_CONFIG_RE"; then
       printf 'block\tagent-config\t%s\t%s\n' "$p" "$id"
     elif { [ -n "$extra_re" ] && printf '%s\n' "$p" | grep -Eq "$extra_re"; } \
          || printf '%s\n' "$p" | grep -Eq "$AC_CHECK_CONFIG_RE"; then
-      [ "$old_exists" -eq 1 ] && printf 'block\tcheck-config\t%s\t%s\n' "$p" "$id"
+      if [ "$old_exists" -eq 1 ]; then printf 'block\tcheck-config\t%s\t%s\n' "$p" "$id"
+      elif [ "$had_checks" -eq 1 ]; then printf 'block\tnew-check-config\t%s\t%s\n' "$p" "$id"
+      else printf 'report\tnew-check-config\t%s\t%s\n' "$p" "$id"; fi
     elif printf '%s\n' "$p" | grep -Eq '(^|/)(package\.json|pyproject\.toml|setup\.cfg|Cargo\.toml)$'; then
       if [ "$old_exists" -eq 1 ]; then
-        before="$(git show "$base:$old" 2>/dev/null | _ac_check_sections "$p")"
-        after="$( { [ -e "$p" ] && cat "$p"; } 2>/dev/null | _ac_check_sections "$p")"
-        [ "$before" = "$after" ] || printf 'block\tcheck-settings\t%s\t%s\n' "$p" "$id"
+        before="$(git show "$base:$p" 2>/dev/null | _ac_check_sections "$p")"
+        after="$( { [ "$id" != deleted ] && cat "$p"; } 2>/dev/null | _ac_check_sections "$p")"
+        # The approval covers the check settings, not the whole file: adding a dependency later
+        # does not need a new approval, changing the check settings again does.
+        [ "$before" = "$after" ] || printf 'block\tcheck-settings\t%s\t%s\n' "$p" "$(printf '%s' "$after" | ac_sha | cut -d' ' -f1)"
       fi
     elif printf '%s\n' "$p" | grep -Eq "$AC_TEST_RE"; then
       if [ "$id" = "deleted" ]; then
@@ -304,7 +318,7 @@ ac_protected_scan() {
         continue
       fi
       before=0
-      [ "$old_exists" -eq 1 ] && before="$(git show "$base:$old" 2>/dev/null | grep -Ec "$AC_SKIP_MARKER_RE")"
+      [ "$old_exists" -eq 1 ] && before="$(git show "$base:$p" 2>/dev/null | grep -Ec "$AC_SKIP_MARKER_RE")"
       after="$(grep -Ec "$AC_SKIP_MARKER_RE" "$p" 2>/dev/null)"
       if [ "${after:-0}" -gt "${before:-0}" ]; then
         printf 'block\tskip-marker\t%s\t%s\n' "$p" "$id"
@@ -320,6 +334,7 @@ ac_protected_label() {
   case "$1" in
     agent-config) echo "Claude Code / pawl settings changed" ;;
     check-config) echo "check config changed" ;;
+    new-check-config) echo "new check config" ;;
     check-settings) echo "check settings changed" ;;
     deleted-test) echo "test file deleted" ;;
     skip-marker) echo "new skip/only marker in a test" ;;

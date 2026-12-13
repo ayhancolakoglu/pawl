@@ -15,6 +15,22 @@
 - Logo and icon (`docs/assets/`), tagline "Your watchdog for autonomous coding", brand green in the
   dashboard, the diagram and the screenshot, and a social preview image for GitHub.
 - README: Security section says what Claude can write, what the hook reads and what leaves the machine.
+- Fixes from a code review:
+  - Run names are matched exactly in tmux. Before, `pawl stop app` could stop a running `pawl-app2`,
+    `pawl start` refused a repo `app` while `app2` ran, and a watchdog could type into another run.
+  - Protected files: moving a test or a check config away (rename), removing a test from Git while
+    keeping it on disk, a new check config such as `pytest.ini` in a project that already has checks,
+    and `collect_ignore` in `conftest.py` now block. An approval of `package.json`/`pyproject.toml`
+    covers its check settings, so adding a dependency later needs no new approval.
+  - A check that ran at the start keeps running even if its trigger (ruff in `pyproject.toml`, the
+    `test` script) is removed.
+  - Auto-push pushes to the branch of the same name (`HEAD:refs/heads/<branch>`), never to the
+    upstream, so a branch created from `origin/main` can no longer update `main`.
+  - A new run is always `pawl-<name>`, also for repos that had an `ac-<name>` run before the rename.
+  - Dashboard: `/reviewer agy` + Enter set `agy,codex` (the first longer menu entry); a typed value now
+    runs as typed unless you pick another entry with the arrow keys.
+  - The hook path is quoted (home folders with spaces); `install.sh` says when `~/.auto-claude` and
+    `~/.pawl` both exist.
 
 ## 0.3.0
 
