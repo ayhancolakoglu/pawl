@@ -15,6 +15,7 @@ import {
 	readText,
 	releaseClaudeSize,
 	repoName,
+	sendKeyToClaude,
 	stripAnsi,
 	tmuxSessions,
 	type SessionInfo,
@@ -430,6 +431,15 @@ export function Dashboard({ session, cols, rows, interactive = true, initialTab 
 	const nav = (ch: string, key: Key, empty: boolean) => {
 		const idx = TABS.findIndex(t => t.id === tab);
 		const go = (i: number) => goTab(TABS[(i + TABS.length) % TABS.length].id);
+		if (key.return) {
+			// Empty line + Enter: answer a dialog Claude is showing (trust folder, permission ...) with its default
+			if (status.alive && activity.current.prompt) {
+				if (output) setOutput(null);
+				goTab('claude');
+				flashMsg(sendKeyToClaude(session, 'Enter') ? 'Pressed Enter in Claude (its highlighted choice).' : 'Could not reach the session.', 'ok');
+			} else if (status.alive) flashMsg('Type a message first. Enter on an empty line only answers a dialog Claude is showing.');
+			return;
+		}
 		if (key.escape) {
 			if (output) {
 				setOutput(null);
@@ -551,6 +561,10 @@ export function Dashboard({ session, cols, rows, interactive = true, initialTab 
 				{flash ? (
 					<Text color={flash.tone ? FLASH_COLOR[flash.tone] : 'yellow'} wrap="truncate-end">
 						{flash.text}
+					</Text>
+				) : status.alive && activity.current.prompt ? (
+					<Text color="yellow" wrap="truncate-end">
+						Claude is waiting for an answer: Enter on an empty line picks its highlighted choice · /attach to choose yourself
 					</Text>
 				) : (
 					<Text dimColor wrap="truncate-end">
