@@ -315,6 +315,25 @@ The topic is effectively a password: keep it long and random, and don't share it
 - Tokens/secrets are never logged; `config.env` has permissions 600 and is listed in `.gitignore`.
 - The watchdog detects the "Automatic continue stopped" message from the on-screen text; if Claude Code changes this wording, the pattern in `watchdog.sh` has to be updated.
 
+## Known limitations
+
+auto-claude is still 0.x. Until 1.0 (see [docs/ROADMAP.md](docs/ROADMAP.md)), know these:
+
+- **Claude can loosen checks that live in the repo.** Tests, lint/type settings and `package.json`
+  scripts are in the repo, and `~/.auto-claude/repos/<folder>.env` is read live during a run. A green
+  run means "the checks as they are now passed": look at what Claude changed in tests and configs
+  (`git diff <base>` with the base from `state/<session>/base-sha`) before you trust it.
+- **Dialogs in Claude Code block a run.** Popups such as plugin recommendations wait for an answer;
+  the watchdog notifies you after about two intervals but does not close them. Answer them in the
+  dashboard (Enter on an empty line) or with `auto-claude attach`.
+- **The Stop hook has 30 minutes.** Checks, up to two reviewers (600 s each) and waiting for CI must
+  fit into Claude Code's hook timeout of 1800 s. With slow tests or CI, lower `REVIEW_TIMEOUT`, use one
+  reviewer, or keep `AUTO_PUSH=0`.
+- **Workspace trust**: in a folder Claude Code has not trusted yet, a run waits for the trust question
+  unless you start with `--trust` or answer it.
+- **Screen detection**: the watchdog and the dashboard read Claude Code's screen text ("Automatic
+  continue stopped", dialogs, usage limits); a new Claude Code version can change these texts.
+
 ## Files
 
 ```
@@ -330,6 +349,7 @@ tui/                 dashboard (auto-claude ui): src/ in TypeScript + Ink, dist/
                      (App.tsx screens, prompt.tsx command line, commands.ts slash commands, state.ts files)
 config.env.example   configuration template
 hook-settings.json.tmpl  template for the hook settings
+docs/ROADMAP.md      plan to 1.0.0
 tests/smoke.sh       self-test (no real Claude or reviewer runs), also run by CI (.github/workflows)
 ```
 
