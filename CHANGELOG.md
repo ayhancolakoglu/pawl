@@ -12,6 +12,8 @@
 - `~/.pawl/repos/<folder>.env` is frozen at start like `.pawl.env`; change a running run with `pawl set`.
 - The run rules tell Claude not to weaken checks; `status` and the dashboard say when a run waits for
   your approval.
+- Logo and icon (`docs/assets/`), tagline "Your watchdog for autonomous coding", brand green in the
+  dashboard, the diagram and the screenshot, and a social preview image for GitHub.
 - README: Security section says what Claude can write, what the hook reads and what leaves the machine.
 
 ## 0.3.0

@@ -16763,7 +16763,7 @@ function execute(line, ctx) {
 }
 
 // src/prompt.tsx
-var import_jsx_runtime = __toESM(require_jsx_runtime(), 1), ACCENT = "#D97757", MENU_MAX = 7, HISTORY = [], execTyped = (line) => !!findCommand(line.trim().slice(1));
+var import_jsx_runtime = __toESM(require_jsx_runtime(), 1), ACCENT = "#53E5AC", MENU_MAX = 7, HISTORY = [], execTyped = (line) => !!findCommand(line.trim().slice(1));
 function useCommandLine({ ctx, active, onResult, onNav, onQuit }) {
   let [input, setInputState] = (0, import_react29.useState)(""), [menuSel, setMenuSelState] = (0, import_react29.useState)(0), [confirm, setConfirm] = (0, import_react29.useState)(), inputRef = (0, import_react29.useRef)(""), selRef = (0, import_react29.useRef)(0), hist = (0, import_react29.useRef)(-1), setInput = (v) => {
     inputRef.current = v, setInputState(v), selRef.current = 0, setMenuSelState(0);
