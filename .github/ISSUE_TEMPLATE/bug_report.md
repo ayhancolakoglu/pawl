@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Something in auto-claude does not work as described
+about: Something in pawl does not work as described
 labels: bug
 ---
 
@@ -9,9 +9,9 @@ labels: bug
 **How to reproduce** (commands, settings that matter: reviewer, auto-push, VERIFY_CMD …)
 
 **Environment**
-- `auto-claude version`:
-- `auto-claude doctor` output:
+- `pawl version`:
+- `pawl doctor` output:
 - OS and `bash --version`:
 
-**Logs** (from `~/.auto-claude/state/<session>/`: `last-verify.log`, `review.log`, `watchdog.log`).
+**Logs** (from `~/.pawl/state/<session>/`: `last-verify.log`, `review.log`, `watchdog.log`).
 Remove anything private first: tokens, file contents, your ntfy topic.

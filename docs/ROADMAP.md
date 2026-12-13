@@ -1,6 +1,6 @@
 # Roadmap to 1.0.0
 
-Status: 0.2.x (December 2026). This file plans what has to happen before auto-claude is tagged 1.0.0,
+Status: 0.2.x (December 2026). This file plans what has to happen before pawl is tagged 1.0.0,
 in the order it should land. Each numbered block below is meant to be one pull request.
 
 ## What 1.0.0 means
@@ -42,18 +42,18 @@ Further gaps found in a fresh review are part of the blocks below.
 
 ### 1. Checks Claude cannot weaken (security)
 
-- **Freeze `~/.auto-claude/repos/<folder>.env` at start**, like `<repo>/.auto-claude.env` already is.
+- **Freeze `~/.pawl/repos/<folder>.env` at start**, like `<repo>/.pawl.env` already is.
   Today Claude can edit it during a run (it is outside the repo but writable) and set
-  `VERIFY_CMD=true` or `REVIEWER=none`. Changes during a run go only through `auto-claude set`
+  `VERIFY_CMD=true` or `REVIEWER=none`. Changes during a run go only through `pawl set`
   (`state/<session>/settings.env`), which the user drives.
 - **Guard the checks that live in the repo.** Tests, `package.json` scripts, `pyproject.toml`,
   `ruff.toml`, CI workflows and `.claude/` are in the repo, so Claude can loosen them. For 1.0:
   - `PROTECTED_REGEX` (sensible default: test folders, lint/type configs, `.github/workflows/`,
-    `.claude/`, `.auto-claude.env`) and a check in `verify.sh` that lists every protected file changed
+    `.claude/`, `.pawl.env`) and a check in `verify.sh` that lists every protected file changed
     since the session base;
   - such changes are shown to the reviewers with an explicit instruction to judge them, called out in
     the notification ("Claude changed 3 test files"), and with `PROTECTED_MODE=block` they fail the
-    check until a person allows them (`auto-claude allow-protected` or `/allow`).
+    check until a person allows them (`pawl allow-protected` or `/allow`).
 - **Re-check the trust boundary in the README** (Security section): what Claude can write, what the
   hook reads, what leaves the machine.
 
@@ -75,10 +75,10 @@ unchecked.
 ### 3. No silent hangs (dialogs, permissions and stalls)
 
 - **Permissions asked before the run, not during it.** Before the autonomous part starts (in the `init`
-  interview, and at `start` in a terminal for a repo without saved answers), auto-claude asks a few
+  interview, and at `start` in a terminal for a repo without saved answers), pawl asks a few
   questions: may Claude install packages, use the network, run which commands, which folders are off
   limits. The answers become real Claude Code permission rules (allow/deny) in the run's own settings
-  file, saved per repo in `~/.auto-claude/repos/` and shown by `auto-claude config`; nothing is written
+  file, saved per repo in `~/.pawl/repos/` and shown by `pawl config`; nothing is written
   into the repo and nothing into the user's global Claude settings. Anything not allowed is denied or
   reported instead of stopping the run at a prompt.
 - **Known dialogs.** Popups in Claude Code (plugin/LSP recommendations, "what's new", update notes,
@@ -93,13 +93,13 @@ unchecked.
 
 ### 4. Robustness and housekeeping
 
-- **Config validation**: `auto-claude config --check` and a check at `start` (numbers are numbers,
+- **Config validation**: `pawl config --check` and a check at `start` (numbers are numbers,
   `PERMISSION_MODE` is one Claude Code knows, regexes compile, reviewers exist). Clear errors with the
   file and line.
 - **Claude Code compatibility**: `doctor` checks the Claude Code version (needs `/goal`, `--settings`,
   `--permission-mode auto`) and names the minimum supported version; the watchdog's screen patterns
   live in one place and are covered by tests with captured screens.
-- **State housekeeping**: `auto-claude clean [--older-than 30d]` for ended runs, size caps for logs
+- **State housekeeping**: `pawl clean [--older-than 30d]` for ended runs, size caps for logs
   (`review.log`, `watchdog.out`), and a clear message when a session name is reused.
 - **Two runs on one repo** are refused with a clear message (today they would share the working tree).
 
@@ -120,7 +120,7 @@ unchecked.
   problems: trust dialog, reviewer not logged in, nothing pushed, run looks stuck).
 - `SECURITY.md` (private vulnerability reporting) and a short "How it works" diagram kept current.
 - A screenshot or short recording of the dashboard in the README.
-- Man-page style `auto-claude help <command>` stays the source of truth; the docs table is generated
+- Man-page style `pawl help <command>` stays the source of truth; the docs table is generated
   from or checked against it in CI.
 
 ### 7. Install, update, release
@@ -128,10 +128,10 @@ unchecked.
 - **Single version source** (`VERSION` file) used by the CLI, the dashboard and the release.
 - **Release workflow**: pushing tag `vX.Y.Z` runs CI, builds the tarball (scripts + prebuilt
   `tui/dist`) and creates the GitHub release with the CHANGELOG section.
-- **Homebrew tap** (`ayhancolakoglu/homebrew-tap`, formula `auto-claude`, depends on `tmux`, optional
-  `node`): `brew install ayhancolakoglu/tap/auto-claude`, `brew upgrade` for updates. `install.sh`
+- **Homebrew tap** (`ayhancolakoglu/homebrew-tap`, formula `pawl`, depends on `tmux`, optional
+  `node`): `brew install ayhancolakoglu/tap/pawl`, `brew upgrade` for updates. `install.sh`
   stays for git checkouts and Linux.
-- `auto-claude version` prints version and commit; `doctor` says when a newer release exists (one
+- `pawl version` prints version and commit; `doctor` says when a newer release exists (one
   GitHub API call, can be turned off).
 - Upgrade notes in the CHANGELOG for anything that touches `config.env` or `state/`.
 
@@ -150,9 +150,8 @@ on the Mac before moving on; 4-7 are mostly additive.
 
 ## Decisions needed before 1.0
 
-- **Name.** "Claude" is an Anthropic trademark. Check Anthropic's brand guidelines for community tools
-  before publishing widely; a rename is cheap now and expensive after 1.0.
-- **Public repo** and the license holder line in `LICENSE` ("auto-claude contributors" today).
+- ~~Name~~: decided: renamed from auto-claude to **pawl** (no "Claude" in the name).
+- ~~Public repo~~: decided: public after the rename. License holder line in `LICENSE`: "pawl contributors".
 - **Homebrew tap**: proposal: yes, together with going public (a tap needs a public repo).
 - **Auto-dismissing dialogs** on by default, or only notify.
 - ~~Protected files~~: decided (proposal): ordinary test changes are reported and judged by the

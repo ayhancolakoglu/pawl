@@ -16225,7 +16225,7 @@ import { execFileSync as execFileSync2 } from "node:child_process";
 import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync2, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { homedir } from "node:os";
-var AC_HOME = process.env.AC_HOME || join(homedir(), ".auto-claude"), STATE_ROOT = join(AC_HOME, "state");
+var AC_HOME = process.env.AC_HOME || process.env.PAWL_HOME || join(homedir(), ".pawl"), STATE_ROOT = join(AC_HOME, "state");
 function readText(file, maxBytes = 512 * 1024) {
   try {
     if (!statSync(file).isFile()) return "";
@@ -16253,16 +16253,17 @@ function run(cmd, args2, timeout = 3e3) {
     return;
   }
 }
+var isRunName = (s) => /^(pawl|ac)-/.test(s);
 function tmuxSessions() {
   let out = run("tmux", ["list-sessions", "-F", "#{session_name}"]);
   return out ? out.split(`
-`).filter((s) => s.startsWith("ac-")) : [];
+`).filter(isRunName) : [];
 }
 function listSessions() {
   let alive = new Set(tmuxSessions()), names = new Set(alive);
   try {
     for (let d of readdirSync(STATE_ROOT))
-      d.startsWith("ac-") && existsSync2(join(STATE_ROOT, d, "base-sha")) && names.add(d);
+      isRunName(d) && existsSync2(join(STATE_ROOT, d, "base-sha")) && names.add(d);
   } catch {
   }
   let list = [...names].map((name) => {
@@ -16272,7 +16273,9 @@ function listSessions() {
   return list.sort((a, b) => Number(b.alive) - Number(a.alive) || (b.updated?.getTime() ?? 0) - (a.updated?.getTime() ?? 0)), list;
 }
 function sessionOf(name) {
-  return name.startsWith("ac-") ? name : `ac-${name.replace(/[^A-Za-z0-9_-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "")}`;
+  if (isRunName(name)) return name;
+  let clean = name.replace(/[^A-Za-z0-9_-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  return !existsSync2(join(STATE_ROOT, `pawl-${clean}`)) && existsSync2(join(STATE_ROOT, `ac-${clean}`)) ? `ac-${clean}` : `pawl-${clean}`;
 }
 function unquote(s) {
   return s.startsWith("'") && s.endsWith("'") ? s.slice(1, -1) : s.replace(/\\(.)/g, "$1");
@@ -16436,14 +16439,14 @@ function logFiles(stateDir) {
   };
 }
 function repoName(meta) {
-  return meta.repo ? basename(meta.repo) : meta.session.replace(/^ac-/, "");
+  return meta.repo ? basename(meta.repo) : meta.session.replace(/^(pawl|ac)-/, "");
 }
 
 // src/commands.ts
 var TAB_IDS = ["claude", "checks", "review", "push", "watchdog", "notes"];
 function cli(args2, timeout = 6e4) {
   let bin = process.env.AC_CLI;
-  if (!bin) return { ok: !1, out: 'AC_CLI is not set: start the dashboard with "auto-claude ui".' };
+  if (!bin) return { ok: !1, out: 'AC_CLI is not set: start the dashboard with "pawl ui".' };
   let r = spawnSync("bash", [bin, ...args2], {
     encoding: "utf8",
     timeout,
@@ -16604,13 +16607,13 @@ var REVIEWER_HINTS = [
   },
   {
     name: "status",
-    summary: "Status of all runs (auto-claude status)",
+    summary: "Status of all runs (pawl status)",
     run: () => cliResult(["status"], "Status", "output")
   },
   {
     name: "settings",
     aliases: ["config"],
-    summary: "Show the settings files and values (auto-claude config)",
+    summary: "Show the settings files and values (pawl config)",
     run: () => cliResult(["config"], "Settings", "output")
   },
   {
@@ -16642,7 +16645,7 @@ var REVIEWER_HINTS = [
     },
     run: (args2) => {
       if (args2.length === 0) return { kind: "flash", text: 'Usage: /start [repo] --plan docs/PLAN.md  or  /start --goal "\u2026"', tone: "warn" };
-      let r = cli(["start", ...args2], 3e4), m = r.out.match(/^Started: (ac-\S+)/m);
+      let r = cli(["start", ...args2], 3e4), m = r.out.match(/^Started: ((?:pawl|ac)-\S+)/m);
       return r.ok && m ? { kind: "open", session: m[1] } : { kind: "output", title: "Start", lines: r.out.split(`
 `), tone: r.ok ? "ok" : "bad" };
     }
@@ -16941,7 +16944,7 @@ function StatusBar({ meta, status, activity, now, width }) {
   let [ct, cl] = claudeTone(status, activity, now), [vt, vl] = verifyBadge(status), [pt, pl] = pushBadge(status), g = status.git, hookTone = status.hookBlocks >= meta.maxHookBlocks ? "bad" : status.hookBlocks > 0 ? "warn" : "ok";
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", borderStyle: "round", borderColor: ACCENT, paddingX: 1, width, children: [
     /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B auto-claude" }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B pawl" }),
       /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { children: [
         " ",
         meta.session
@@ -17203,7 +17206,7 @@ function SessionPicker({ onExit }) {
   });
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", width: cols, children: [
     /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", borderStyle: "round", borderColor: ACCENT, paddingX: 1, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B auto-claude \xB7 runs" }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B pawl \xB7 runs" }),
       /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { children: " " }),
       sessions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: "No runs yet. Start one here with /start --plan docs/PLAN.md (in a project folder), or /init <dir> for a new project." }) : sessions.map((s, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { children: [
         /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: i === sel ? ACCENT : void 0, children: i === sel ? "\u276F " : "  " }),
@@ -17241,9 +17244,9 @@ function useTermSize() {
 // src/main.tsx
 import { existsSync as existsSync3 } from "node:fs";
 import { join as join3 } from "node:path";
-var import_jsx_runtime3 = __toESM(require_jsx_runtime(), 1), VERSION = "0.2.0", HELP = `auto-claude ui [name] [options]
+var import_jsx_runtime3 = __toESM(require_jsx_runtime(), 1), VERSION = "0.2.0", HELP = `pawl ui [name] [options]
 
-Opens a dashboard for an auto-claude run: status bar (checks, reviewers, push/CI, watchdog, blocks),
+Opens a dashboard for an pawl run: status bar (checks, reviewers, push/CI, watchdog, blocks),
 tabs for the live Claude pane and the logs, and a prompt. Without a name it opens the only running
 run, or a list of runs.
 
