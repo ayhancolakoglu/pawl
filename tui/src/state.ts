@@ -346,7 +346,7 @@ export function stripAnsi(s: string): string {
 // Same patterns as watchdog.sh: an open question or approval prompt in the last lines.
 export function looksLikePrompt(lines: string[]): boolean {
 	const tail = lines.slice(-15).map(stripAnsi).join('\n');
-	return /Do you want to|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel/i.test(tail);
+	return /Do you want to|Do you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel/i.test(tail);
 }
 
 export function clientsAttached(session: string): number {
@@ -359,6 +359,11 @@ export function sendToClaude(session: string, text: string): boolean {
 	// Claude Code needs a short pause before Enter, otherwise the text can end up as a paste without submit
 	setTimeout(() => run('tmux', ['send-keys', '-t', session, 'Enter']), 400);
 	return true;
+}
+
+// Presses one key in Claude's pane (e.g. Enter to confirm a dialog such as "Do you trust this folder?").
+export function sendKeyToClaude(session: string, key: string): boolean {
+	return run('tmux', ['send-keys', '-t', session, key]) !== undefined;
 }
 
 // Fit Claude's tmux window to the panel while no terminal is attached, so its layout is not cut off.
