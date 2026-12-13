@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:transparent;font-family:'DejaVu Sans',Inter,system-ui,sans-serif;color:#cdd6f4}
+#card{width:860px;margin:0;background:#1e1e2e;border-radius:22px;padding:40px 44px 44px;position:relative}
+h1{font-size:15px;letter-spacing:.18em;text-transform:uppercase;color:#7f849c;font-weight:600;margin-bottom:22px}
+h1 b{color:#D97757}
+.row{display:flex;gap:14px;align-items:stretch}
+.step{background:#262637;border:1px solid #363650;border-radius:14px;padding:16px 18px;flex:1;position:relative}
+.n{display:inline-flex;width:26px;height:26px;border-radius:13px;background:#D97757;color:#1e1e2e;font-weight:700;font-size:14px;align-items:center;justify-content:center;margin-right:10px;vertical-align:middle}
+.t{font-weight:700;font-size:17px;vertical-align:middle;color:#eef0fb}
+.d{color:#a6adc8;font-size:13.5px;line-height:1.5;margin-top:8px}
+code{font-family:'DejaVu Sans Mono',monospace;font-size:12.5px;color:#f5c2a8;background:#2f2f45;padding:1px 6px;border-radius:5px}
+.arrow{height:30px;display:flex;justify-content:center;align-items:center;color:#585b70;font-size:20px}
+.claude{border:1.5px solid #D97757;background:linear-gradient(180deg,#2c2433,#262637)}
+.side{flex:0 0 250px;border-style:dashed}
+.gate{margin-top:26px;border:1.5px solid #45475a;border-radius:18px;padding:22px 20px 20px;position:relative}
+.gate-label{position:absolute;top:-13px;left:22px;background:#1e1e2e;padding:0 10px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#f9e2af;font-weight:700}
+.gstep{display:flex;gap:16px;align-items:center}
+.gstep .step{flex:1}
+.fail{flex:0 0 280px;border-radius:12px;padding:11px 14px;font-size:13px;line-height:1.45;background:#2e1f2a;border:1px solid #5b3443;color:#f2b8c6}
+.fail.warn{background:#2f2a1f;border-color:#5c4e2e;color:#f3dca5}
+.fail b{color:#f38ba8}
+.fail.warn b{color:#f9e2af}
+.ok{color:#a6e3a1;font-size:12.5px;font-weight:700;letter-spacing:.06em;text-align:center;height:28px;line-height:28px;width:calc(100% - 296px)}
+.loop{position:absolute;right:-1px;top:0;bottom:0}
+.done{background:#1f2b26;border-color:#3b5a48}
+.done .n{background:#a6e3a1}
+.back{margin-top:18px;text-align:center;font-size:13px;color:#a6adc8}
+.back span{color:#D97757;font-weight:700}
+</style></head><body><div id="card">
+<h1><b>pawl</b> · how a run works</h1>
+
+<div class="row">
+ <div class="step"><span class="n">1</span><span class="t">pawl init</span>
+  <div class="d">Short planning interview with you. Writes and commits <code>docs/PLAN.md</code>.</div></div>
+ <div class="step"><span class="n">2</span><span class="t">pawl start</span>
+  <div class="d">tmux session, machine kept awake, base commit saved, <code>.pawl.env</code> frozen.</div></div>
+</div>
+<div class="arrow">▼</div>
+<div class="row">
+ <div class="step claude"><span class="n">3</span><span class="t">Claude Code works</span>
+  <div class="d">Auto mode, with the <code>/goal</code> from the plan or <code>--goal</code>. Commits each finished step.</div></div>
+ <div class="step side"><span class="t" style="font-size:15px">watchdog</span>
+  <div class="d">Nudges Claude to continue, reports stalls and open prompts.</div></div>
+</div>
+<div class="arrow" style="font-size:13px;gap:8px;color:#7f849c">▼&nbsp; Claude wants to stop &nbsp;▼</div>
+
+<div class="gate"><div class="gate-label">Stop hook · the pawl</div>
+ <div class="gstep">
+  <div class="step"><span class="n">4</span><span class="t">Checks</span>
+   <div class="d">Forbidden files since the start, then lint, types and tests.</div></div>
+  <div class="fail"><b>Red →</b> the log goes back to Claude, who keeps working (up to 5×).</div>
+ </div>
+ <div class="ok">✓ GREEN</div>
+ <div class="gstep">
+  <div class="step"><span class="n">5</span><span class="t">Review</span>
+   <div class="d"><code>agy</code> and/or <code>codex</code> review the diff read-only. Skipped without a reviewer.</div></div>
+  <div class="fail"><b>Issues →</b> findings go back to Claude (up to 2×).<br><b>Reviewer failed →</b> never counts as OK; nothing is pushed.</div>
+ </div>
+ <div class="ok">✓ OK</div>
+ <div class="gstep">
+  <div class="step"><span class="n">6</span><span class="t">Push + CI</span>
+   <div class="d"><code>git push</code> and wait for CI. Only with <code>AUTO_PUSH=1</code>, never <code>--force</code>.</div></div>
+  <div class="fail"><b>Push or CI failed →</b> back to Claude.</div>
+ </div>
+ <div class="ok">✓</div>
+ <div class="gstep">
+  <div class="step done"><span class="n">7</span><span class="t">Notify</span>
+   <div class="d">macOS notification and an optional push to your phone via ntfy.</div></div>
+  <div class="fail warn"><b>Limits used up →</b> Claude is not sent back again; you get a notification and nothing is pushed.</div>
+ </div>
+</div>
+<div class="back">Progress only moves forward when every gate is green: <span>nothing slips back.</span></div>
+</div></body></html>

@@ -13,7 +13,7 @@
 - The run rules tell Claude to commit each finished step; `status` says when auto-push is on but the
   repo has no remote; `codex` reviews run with `approval_policy=never`.
 - Dashboard: command menu keeps the descriptions aligned for long commands.
-- Docs: screenshot, roadmap to 1.0 (`docs/ROADMAP.md`) and a Known limitations section.
+- Docs: dashboard screenshot, a "How it works" diagram that also shows in the GitHub app, roadmap to 1.0 (`docs/ROADMAP.md`) and a Known limitations section.
 
 ## 0.2.0
 
