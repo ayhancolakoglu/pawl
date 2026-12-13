@@ -72,8 +72,15 @@ unchecked.
 - The hook writes a "started/finished" marker so an interrupted hook shows up as "aborted" in the
   dashboard and the notification, never as green.
 
-### 3. No silent hangs (dialogs and stalls)
+### 3. No silent hangs (dialogs, permissions and stalls)
 
+- **Permissions asked before the run, not during it.** Before the autonomous part starts (in the `init`
+  interview, and at `start` in a terminal for a repo without saved answers), auto-claude asks a few
+  questions: may Claude install packages, use the network, run which commands, which folders are off
+  limits. The answers become real Claude Code permission rules (allow/deny) in the run's own settings
+  file, saved per repo in `~/.auto-claude/repos/` and shown by `auto-claude config`; nothing is written
+  into the repo and nothing into the user's global Claude settings. Anything not allowed is denied or
+  reported instead of stopping the run at a prompt.
 - **Known dialogs.** Popups in Claude Code (plugin/LSP recommendations, "what's new", update notes,
   usage-limit choices) block a run. The watchdog gets a small table of known dialogs with what to do:
   harmless ones can be dismissed automatically (`AUTO_DISMISS=1`, default on, each one logged and
@@ -146,9 +153,13 @@ on the Mac before moving on; 4-7 are mostly additive.
 - **Name.** "Claude" is an Anthropic trademark. Check Anthropic's brand guidelines for community tools
   before publishing widely; a rename is cheap now and expensive after 1.0.
 - **Public repo** and the license holder line in `LICENSE` ("auto-claude contributors" today).
-- **Homebrew tap** yes/no (needs a second public repo).
+- **Homebrew tap**: proposal: yes, together with going public (a tap needs a public repo).
 - **Auto-dismissing dialogs** on by default, or only notify.
-- **Protected files**: default `PROTECTED_MODE` `notify` (report + reviewers judge) or `block`.
+- ~~Protected files~~: decided (proposal): ordinary test changes are reported and judged by the
+  reviewers; deleted tests, new skip markers (`skip`, `xfail`, `.only`), loosened lint/type rules and
+  lowered coverage limits block until a person allows them. Both configurable.
+- ~~Permissions file~~: decided: no `PERMISSIONS.md` in the repo; permissions are asked before the run
+  and stored as Claude Code rules (block 3).
 
 ## After 1.0 (ideas, not promised)
 
