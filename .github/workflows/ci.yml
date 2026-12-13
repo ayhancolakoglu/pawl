@@ -58,4 +58,5 @@ jobs:
       - run: npm ci
       - run: npm run build
       - name: tui/dist matches tui/src
-        run: git diff --exit-code -- dist || { echo "::error::tui/dist is out of date: run 'cd tui && npm ci && npm run build' and commit dist/"; exit 1; }
+        run: |
+          git diff --exit-code -- dist || { echo "::error::tui/dist is out of date. Run 'cd tui && npm ci && npm run build' and commit dist/"; exit 1; }
