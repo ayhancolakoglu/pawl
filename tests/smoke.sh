@@ -400,6 +400,7 @@ if command -v tmux >/dev/null 2>&1; then
   echo x > "$S12/a.txt"; git -C "$S12" add a.txt; git -C "$S12" commit -qm x
   printf '#!/bin/bash\ncat > "%s/claude-input.txt"\n' "$TMP" > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
   ( cd "$S12" && PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start --goal "selftest" --reviewer both --name selftest12 >/dev/null 2>&1 )
+  check "start freezes ~/.pawl/repos/<folder>.env for the run" [ -f "$AC_HOME/state/pawl-selftest12/repos-env.start" ]
   check "start without a repo argument uses the current folder" [ "$(cat "$AC_HOME/state/pawl-selftest12/repo" 2>/dev/null)" = "$(cd "$S12" && pwd -P)" ]
   check "start --reviewer is stored as a run setting" grep -qx 'REVIEWER="agy,codex"' "$AC_HOME/state/pawl-selftest12/settings.env"
   OUT="$(bash "$ROOT/pawl" set reviewer 2 none --session selftest12 2>&1)"
@@ -523,6 +524,74 @@ if command -v tmux >/dev/null 2>&1 && ! tmux list-sessions -F '#{session_name}' 
   check "install.sh leaves ~/.auto-claude as a link" [ -L "$H2/.auto-claude" ]
   check "install.sh installs pawl and auto-claude" bash -c '[ -L "$1/.local/bin/pawl" ] && [ -L "$1/.local/bin/auto-claude" ]' _ "$H2"
 fi
+
+echo "[15] protected files: tests and check configs Claude must not loosen"
+P="$TMP/prot"; mkdir -p "$P/tests" "$P/src"; git -C "$P" init -q
+printf 'def test_a():\n    assert 1 + 1 == 2\n' > "$P/tests/test_a.py"
+printf 'line-length = 100\n' > "$P/ruff.toml"
+printf '{\n  "name": "p",\n  "scripts": { "test": "pytest -q", "start": "node ." },\n  "dependencies": {}\n}\n' > "$P/package.json"
+printf '[project]\nname = "p"\ndependencies = []\n\n[tool.ruff]\nline-length = 100\n' > "$P/pyproject.toml"
+echo 'x = 1' > "$P/src/app.py"
+git -C "$P" add -A; git -C "$P" commit -qm base
+mkdir -p "$AC_HOME/repos"; printf 'VERIFY_CMD="true"\n' > "$AC_HOME/repos/prot.env"
+PS="pawl-prot1"; PD="$AC_HOME/state/$PS"; mkdir -p "$PD"; git -C "$P" rev-parse HEAD > "$PD/base-sha"; echo "$P" > "$PD/repo"
+pv() { bash "$ROOT/verify.sh" "$P" "$PS" --no-push >/dev/null 2>&1; }
+echo 'x = 2' > "$P/src/app.py"
+pv; check "protected: a source change passes" [ $? -eq 0 ]
+check "protected: nothing listed for a source change" [ ! -s "$PD/protected.txt" ]
+printf 'def test_a():\n    assert 1 + 1 == 2  # same\n' > "$P/tests/test_a.py"
+pv; check "protected: an ordinary test change passes" [ $? -eq 0 ]
+check "protected: ... and is reported" grep -q '^report	test-changed	tests/test_a.py' "$PD/protected.txt"
+printf 'import pytest\n\n@pytest.mark.skip\ndef test_a():\n    assert 1 + 1 == 2\n' > "$P/tests/test_a.py"
+pv; check "protected: a new skip marker fails the checks" [ $? -eq 1 ]
+check "protected: ... named in the log" grep -q 'tests/test_a.py: new skip/only marker' "$AC_HOME/state/$PS/last-verify.log"
+check "protected: status shows what waits for you" bash -c 'grep -q . "$1/protected-blocked"' _ "$PD"
+OUT="$(bash "$ROOT/pawl" allow-protected "$PS" --list 2>&1)"
+check "allow-protected --list shows it and allows nothing" bash -c 'grep -q "tests/test_a.py" <<<"$1" && [ ! -s "$2/protected-allowed" ]' _ "$OUT" "$PD"
+bash "$ROOT/pawl" allow-protected "$PS" >/dev/null 2>&1
+pv; check "protected: allowed by you -> passes" [ $? -eq 0 ]
+check "protected: the log says it was allowed" grep -q 'allowed by you' "$AC_HOME/state/$PS/last-verify.log"
+printf 'import pytest\n\n@pytest.mark.skip\ndef test_a():\n    assert True\n\n@pytest.mark.skip\ndef test_b():\n    pass\n' > "$P/tests/test_a.py"
+pv; check "protected: a later change to an allowed file needs a new approval" [ $? -eq 1 ]
+git -C "$P" checkout -q tests/test_a.py; rm -f "$PD/protected-allowed"
+git -C "$P" rm -q tests/test_a.py
+pv; check "protected: a deleted test fails" bash -c '[ $1 -eq 1 ] && grep -q "deleted-test" "$2/protected-blocked"' _ $? "$PD"
+git -C "$P" checkout -q HEAD -- tests/test_a.py
+printf 'line-length = 200\n' > "$P/ruff.toml"
+pv; check "protected: a changed lint config fails" bash -c '[ $1 -eq 1 ] && grep -q "check-config	ruff.toml" "$2/protected-blocked"' _ $? "$PD"
+git -C "$P" checkout -q ruff.toml
+printf '{\n  "name": "p",\n  "scripts": { "test": "pytest -q", "start": "node ." },\n  "dependencies": { "left-pad": "1.3.0" }\n}\n' > "$P/package.json"
+pv; check "protected: a new dependency in package.json passes" [ $? -eq 0 ]
+printf '{\n  "name": "p",\n  "scripts": { "test": "true", "start": "node ." },\n  "dependencies": {}\n}\n' > "$P/package.json"
+pv; check "protected: a changed test script in package.json fails" bash -c '[ $1 -eq 1 ] && grep -q "check-settings	package.json" "$2/protected-blocked"' _ $? "$PD"
+git -C "$P" checkout -q package.json
+printf '[project]\nname = "p"\ndependencies = ["requests"]\n\n[tool.ruff]\nline-length = 100\n' > "$P/pyproject.toml"
+pv; check "protected: a dependency in pyproject.toml passes" [ $? -eq 0 ]
+printf '[project]\nname = "p"\ndependencies = []\n\n[tool.ruff]\nline-length = 100\nignore = ["E"]\n' > "$P/pyproject.toml"
+pv; check "protected: a changed [tool.ruff] in pyproject.toml fails" [ $? -eq 1 ]
+git -C "$P" checkout -q pyproject.toml
+mkdir -p "$P/.claude"; echo '{}' > "$P/.claude/settings.json"
+pv; check "protected: a new .claude/ file fails" bash -c '[ $1 -eq 1 ] && grep -q "agent-config	.claude/settings.json" "$2/protected-blocked"' _ $? "$PD"
+printf 'PROTECTED_MODE="report"\n' > "$PD/repos-env.start"; printf 'VERIFY_CMD="true"\n' >> "$PD/repos-env.start"
+pv; check "protected: PROTECTED_MODE=report only reports" [ $? -eq 0 ]
+rm -f "$PD/repos-env.start"
+rm -rf "$P/.claude"
+pv; check "protected: after undoing the change the checks pass" [ $? -eq 0 ]
+printf 'VERIFY_CMD="true"\n' > "$PD/repos-env.start"; printf 'VERIFY_CMD="exit 5"\n' > "$AC_HOME/repos/prot.env"
+pv; check "the frozen copy of repos/<folder>.env wins over the live file (Claude edits it mid-run)" [ $? -eq 0 ]
+rm -f "$PD/repos-env.start"
+pv; check "(without a frozen copy the live file counts)" [ $? -eq 1 ]
+printf 'VERIFY_CMD="true"\n' > "$AC_HOME/repos/prot.env"
+mkdir -p "$P/.claude"; echo '{}' > "$P/.claude/settings.json"
+IN15='{"session_id":"p","cwd":"'"$P"'","stop_hook_active":false}'
+OUT="$(printf '%s' "$IN15" | NOTIFY_DRYRUN=1 AC_SESSION="$PS" AC_REPO="$P" bash "$ROOT/stop-hook.sh")"
+check "stop hook: protected change -> block + you are notified once" bash -c 'grep -q "protected-files" <<<"$1" && [ -s "$2/protected-notified" ]' _ "$OUT" "$PD"
+rm -rf "$P/.claude"; rm -f "$PD/protected-notified"
+printf 'def test_a():\n    assert 2 == 2\n' > "$P/tests/test_a.py"
+bash "$ROOT/verify.sh" "$P" "$PS" --no-push >/dev/null 2>&1
+PATH="$TMP/bin2:$PATH" AC_REVIEWER=agy bash "$ROOT/review.sh" "$P" "$PS" >/dev/null 2>&1
+check "review: the reviewers get the protected changes to judge" grep -q 'PROTECTED CHANGES' "$PD/review.md"
+rm -f "$AC_HOME/repos/prot.env"
 
 echo
 echo "Result: $PASS ok, $FAILN failed"

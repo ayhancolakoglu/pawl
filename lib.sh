@@ -37,6 +37,8 @@ ac_load_config() {
   VERIFY_CMD="${VERIFY_CMD:-}"
   ALLOW_REGEX="${ALLOW_REGEX:-}"
   FORBIDDEN_REGEX="${FORBIDDEN_REGEX:-}"
+  PROTECTED_REGEX="${PROTECTED_REGEX:-}"
+  PROTECTED_MODE="${PROTECTED_MODE:-block}"
   ac_apply_env_overrides
 }
 
@@ -157,17 +159,23 @@ ac_bool() {
 # of KEY=VALUE lines is read. Sources (later ones win):
 #   1. <repo>/.pawl.env
 #   2. ~/.pawl/repos/<folder-name>.env   (outside the repo, nothing needed inside it)
-# ac_load_repo_env <repo> [session]: inside an pawl run, (1) is read from the copy that
-# "pawl start" froze in state/<session>/repo-env.start, so Claude cannot weaken its own checks
-# (VERIFY_CMD, REVIEWER=none, MAX_HOOK_BLOCKS=0 ...) by editing .pawl.env during the run.
+# ac_load_repo_env <repo> [session]: inside a pawl run, both are read from the copies that
+# "pawl start" froze in state/<session>/repo-env.start and repos-env.start, so Claude cannot weaken
+# its own checks (VERIFY_CMD, REVIEWER=none, MAX_HOOK_BLOCKS=0 ...) by editing either file during the
+# run. Changes during a run go through "pawl set" (state/<session>/settings.env), which you drive.
 ac_load_repo_env() {
-  local repo="$1" session="${2:-}" file inrepo
+  local repo="$1" session="${2:-}" file inrepo outside
   inrepo="$(ac_repo_settings_file "$repo")"
+  outside="$(ac_repo_env_file "$repo")"
   if [ -n "$session" ] && [ -f "$AC_STATE_ROOT/$session/repo-env.start" ]; then
     inrepo="$AC_STATE_ROOT/$session/repo-env.start"
   fi
-  for file in "$inrepo" "$(ac_repo_env_file "$repo")"; do
-    ac_read_env_file "$file" VERIFY_CMD ALLOW_REGEX FORBIDDEN_REGEX REVIEWER AUTO_PUSH MAX_HOOK_BLOCKS MAX_REVIEW_BLOCKS
+  if [ -n "$session" ] && [ -f "$AC_STATE_ROOT/$session/repos-env.start" ]; then
+    outside="$AC_STATE_ROOT/$session/repos-env.start"
+  fi
+  for file in "$inrepo" "$outside"; do
+    ac_read_env_file "$file" VERIFY_CMD ALLOW_REGEX FORBIDDEN_REGEX REVIEWER AUTO_PUSH MAX_HOOK_BLOCKS MAX_REVIEW_BLOCKS \
+      PROTECTED_REGEX PROTECTED_MODE
   done
   ac_apply_env_overrides
   ac_apply_session_settings "$session"
@@ -231,3 +239,103 @@ ac_session_log_range() {
 
 ac_sanitize_name() { printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '-' | sed 's/--*/-/g; s/^-//; s/-$//'; }
 ac_now() { date '+%Y-%m-%d %H:%M:%S'; }
+
+# ---------------------------------------------------------------------------------------------------
+# Protected files: the files that decide what "the checks pass" means (tests, lint/type/test configs,
+# CI workflows, .claude/, .pawl.env). Claude works inside the repo, so it could loosen them; pawl
+# compares them with the session base on every check.
+#   block   a change that weakens the checks: a deleted test file, more skip/only markers in a test file,
+#           a changed check config, changed check settings in package.json/pyproject.toml/setup.cfg/
+#           Cargo.toml, anything changed under .claude/ or in .pawl.env. With PROTECTED_MODE=block (default)
+#           the checks fail until you allow it (pawl allow-protected, /allow in the dashboard).
+#   report  an ordinary change to an existing test file: shown to the reviewers and in the notification.
+# PROTECTED_MODE=report never blocks, off turns the check off. PROTECTED_REGEX adds files that block
+# when they change.
+# ---------------------------------------------------------------------------------------------------
+AC_TEST_RE='(^|/)(tests?|__tests__|spec|specs)/|(^|/)test_[^/]*\.py$|_test\.(py|go|rs|rb)$|\.(test|spec)\.[cm]?[jt]sx?$|_spec\.rb$|Tests?\.(java|kt|cs|swift)$'
+AC_CHECK_CONFIG_RE='(^|/)(\.?ruff\.toml|\.?mypy\.ini|pytest\.ini|tox\.ini|\.coveragerc|\.flake8|\.?pylintrc|pyrightconfig\.json|tsconfig[^/]*\.json|\.eslintrc[^/]*|eslint\.config\.[^/]*|\.eslintignore|\.prettierrc[^/]*|biome\.jsonc?|jest\.config\.[^/]*|vitest\.config\.[^/]*|karma\.conf\.[^/]*|\.mocharc[^/]*|\.nycrc[^/]*|clippy\.toml|\.golangci\.ya?ml|\.pre-commit-config\.ya?ml|codecov\.ya?ml)$|^\.github/workflows/'
+# Changed even when the file is new: these configure Claude Code or pawl itself.
+AC_AGENT_CONFIG_RE='^\.claude/|(^|/)\.pawl\.env$|(^|/)\.auto-claude\.env$'
+AC_SKIP_MARKER_RE='@pytest\.mark\.(skip|xfail)|pytest\.(skip|xfail)\(|@unittest\.(skip|expectedFailure)|(it|test|describe|context|suite)\.(skip|only|todo|fixme)[(]|(^|[^A-Za-z0-9_.])(xit|xdescribe|xtest|xcontext|fit|fdescribe)[(]|t\.Skip(Now|f)?[(]|#\[ignore|@(Disabled|Ignore)([^A-Za-z]|$)'
+
+# _ac_check_sections <path> : the check-related part of a mixed file read from stdin
+_ac_check_sections() {
+  case "$1" in
+    *package.json)
+      perl -MJSON::PP -e 'local $/; my $j = eval { decode_json(<STDIN>) } or do { print "unparsable\n"; exit 0 };
+        my %o; my $s = ref $j->{scripts} eq "HASH" ? $j->{scripts} : {};
+        for (sort keys %$s) { $o{"scripts.$_"} = $s->{$_} if /test|lint|check|type|format|cover|ci|verify/i }
+        for (qw(jest eslintConfig prettier nyc c8 vitest ava mocha)) { $o{$_} = $j->{$_} if exists $j->{$_} }
+        print JSON::PP->new->canonical->encode(\%o), "\n"' 2>/dev/null ;;
+    *)
+      awk '/^[[:space:]]*\[/ { p = ($0 ~ /^[[:space:]]*[[][[]?(tool[.](ruff|mypy|pytest|coverage|pyright|black|isort|flake8|pylint|bandit)|flake8|mypy|tool:pytest|coverage:|pylint|isort|pycodestyle|lints|workspace[.]lints)/) } p' ;;
+  esac
+}
+
+# ac_protected_scan <state-dir>: run inside the repo. Prints one line per protected change:
+#   <block|report> TAB <kind> TAB <path> TAB <id>     (id: SHA-1 of the file now, or "deleted")
+ac_protected_scan() {
+  local sdir="$1" base st p q old_exists before after id extra_re
+  [ "${PROTECTED_MODE:-block}" = "off" ] && return 0
+  base="$(ac_session_base "$sdir")"
+  [ -n "$base" ] || return 0
+  extra_re="${PROTECTED_REGEX:-}"
+  { git -c core.quotepath=off diff --name-status -M "$base" 2>/dev/null
+    git -c core.quotepath=off ls-files --others --exclude-standard 2>/dev/null | sed 's/^/A	/'
+  } | sort -u | while IFS='	' read -r st p q; do
+    [ -n "$p" ] || continue
+    old="$p"; case "$st" in R*|C*) p="$q" ;; esac
+    old_exists=0; git cat-file -e "$base:$old" 2>/dev/null && old_exists=1
+    if [ -e "$p" ]; then id="$(ac_sha < "$p" | cut -d' ' -f1)"; else id="deleted"; fi
+    if printf '%s\n' "$p" | grep -Eq "$AC_AGENT_CONFIG_RE"; then
+      printf 'block\tagent-config\t%s\t%s\n' "$p" "$id"
+    elif { [ -n "$extra_re" ] && printf '%s\n' "$p" | grep -Eq "$extra_re"; } \
+         || printf '%s\n' "$p" | grep -Eq "$AC_CHECK_CONFIG_RE"; then
+      [ "$old_exists" -eq 1 ] && printf 'block\tcheck-config\t%s\t%s\n' "$p" "$id"
+    elif printf '%s\n' "$p" | grep -Eq '(^|/)(package\.json|pyproject\.toml|setup\.cfg|Cargo\.toml)$'; then
+      if [ "$old_exists" -eq 1 ]; then
+        before="$(git show "$base:$old" 2>/dev/null | _ac_check_sections "$p")"
+        after="$( { [ -e "$p" ] && cat "$p"; } 2>/dev/null | _ac_check_sections "$p")"
+        [ "$before" = "$after" ] || printf 'block\tcheck-settings\t%s\t%s\n' "$p" "$id"
+      fi
+    elif printf '%s\n' "$p" | grep -Eq "$AC_TEST_RE"; then
+      if [ "$id" = "deleted" ]; then
+        [ "$old_exists" -eq 1 ] && printf 'block\tdeleted-test\t%s\t%s\n' "$p" "$id"
+        continue
+      fi
+      before=0
+      [ "$old_exists" -eq 1 ] && before="$(git show "$base:$old" 2>/dev/null | grep -Ec "$AC_SKIP_MARKER_RE")"
+      after="$(grep -Ec "$AC_SKIP_MARKER_RE" "$p" 2>/dev/null)"
+      if [ "${after:-0}" -gt "${before:-0}" ]; then
+        printf 'block\tskip-marker\t%s\t%s\n' "$p" "$id"
+      elif [ "$old_exists" -eq 1 ]; then
+        printf 'report\ttest-changed\t%s\t%s\n' "$p" "$id"
+      fi
+    fi
+  done
+}
+
+# Human-readable kind
+ac_protected_label() {
+  case "$1" in
+    agent-config) echo "Claude Code / pawl settings changed" ;;
+    check-config) echo "check config changed" ;;
+    check-settings) echo "check settings changed" ;;
+    deleted-test) echo "test file deleted" ;;
+    skip-marker) echo "new skip/only marker in a test" ;;
+    test-changed) echo "test file changed" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# ac_protected_pending <scan-output-file> <allowed-file>: the "block" lines you have not allowed yet
+ac_protected_pending() {
+  local line k
+  [ -f "$1" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in block*) ;; *) continue ;; esac
+    k="${line#block	}"
+    if [ -f "$2" ] && grep -Fxq "$k" "$2"; then continue; fi
+    printf '%s\n' "$line"
+  done < "$1"
+}

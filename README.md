@@ -126,6 +126,7 @@ One terminal for the whole run, built with [Ink](https://github.com/vadimdemedes
 | `/reviewer 1 agy` · `/reviewer 2 codex` · `/reviewer 2 none` | Set or clear one reviewer slot (a reviewer already in the other slot swaps) |
 | `/auto-push on` · `/auto-push off` · `/auto-push` | Push + CI after checks and review pass (no value toggles) |
 | `/stop` · `/stop after-milestone` | Stop right away (asks `[y/N]` first), or after the current milestone is done and committed |
+| `/allow list` · `/allow` | Show, or allow (asks `[y/N]` first), the test/check-config changes the run is waiting on |
 | `/goal` · `/goal <condition>` | Show the full goal of the run, or give Claude a new `/goal` (replaces the current one) |
 | `/send <text>` · `//<command>` | Send text exactly as typed, e.g. `/send /compact` or `//compact` |
 | `/attach` | Attach to the tmux session (`Ctrl+B`, `D` comes back to the dashboard) |
@@ -181,6 +182,7 @@ pawl only reads Claude Code's saved trust (`~/.claude.json`), it never writes it
 | `status` | Running runs, their reviewer/auto-push, last check, watchdog |
 | `stop [name] [--after-milestone]` | Stop right away, or after Claude has finished and committed the current milestone (see below) |
 | `send [name] <text>` | Type a message (or a Claude slash command such as `/compact`) into the run |
+| `allow-protected [name] [--list]` | Show, or allow, the test/check-config changes a run is waiting on (see [Protected files](#protected-files-checks-claude-cannot-loosen)) |
 | `attach [name]` | Attach to the tmux session |
 | `set reviewer [SLOT] NAME\|LIST` · `set auto-push on\|off` | Change a setting, see [Changing settings](#changing-settings) |
 | `config` | Show the settings files and their values |
@@ -247,6 +249,8 @@ File `~/.pawl/config.env` (template: [`config.env.example`](config.env.example),
 | `MAX_REVIEW_BLOCKS` | 2 | How many times reviewer findings may send Claude back |
 | `REVIEW_TIMEOUT` | 600 | Seconds per reviewer run |
 | `PERMISSION_MODE` | `auto` | Claude permission mode (e.g. `acceptEdits` as a fallback) |
+| `PROTECTED_MODE` | `block` | Changes that can weaken the checks (deleted/skipped tests, loosened configs): `block` until you allow them, `report` only, or `off` |
+| `PROTECTED_REGEX` | empty | More files that count as check configs and block when they change |
 
 ### Changing settings
 
@@ -263,26 +267,53 @@ pawl config                            # what is set where
 
 For a running run the change applies from its next check on (the Stop hook reads it every time Claude stops; a new reviewer list reviews the current state again), and it is also saved as the default for that repo unless you add `--run-only`.
 
-Which value wins, from lowest to highest: `config.env` → `<repo>/.pawl.env` (frozen at start) → `~/.pawl/repos/<folder>.env` → `start --reviewer/--push` → changes made during the run (`state/<session>/settings.env`).
+Which value wins, from lowest to highest: `config.env` → `<repo>/.pawl.env` → `~/.pawl/repos/<folder>.env` (both frozen at start) → `start --reviewer/--push` → changes made during the run (`state/<session>/settings.env`).
 
 ### Per-repo settings
 
-Without touching the repo: `~/.pawl/repos/<folder-name>.env`, or `<repo>/.pawl.env`. Only `VERIFY_CMD`, `ALLOW_REGEX`, `FORBIDDEN_REGEX`, `REVIEWER`, `AUTO_PUSH`, `MAX_HOOK_BLOCKS` and `MAX_REVIEW_BLOCKS` are read (the files are not sourced as shell code). Example: [`examples/repo.env.example`](examples/repo.env.example).
+Without touching the repo: `~/.pawl/repos/<folder-name>.env`, or `<repo>/.pawl.env`. Only `VERIFY_CMD`, `ALLOW_REGEX`, `FORBIDDEN_REGEX`, `REVIEWER`, `AUTO_PUSH`, `MAX_HOOK_BLOCKS`, `MAX_REVIEW_BLOCKS`, `PROTECTED_MODE` and `PROTECTED_REGEX` are read (the files are not sourced as shell code). Example: [`examples/repo.env.example`](examples/repo.env.example).
 
-`<repo>/.pawl.env` is **frozen when `pawl start` runs** (copied to `state/<session>/repo-env.start`). Changes Claude makes to it during the run (e.g. `VERIFY_CMD="true"` or `REVIEWER=none`) have no effect on the hook; they only apply to the next `start` or to `verify.sh`/`review.sh` run by hand. `~/.pawl/repos/<folder-name>.env` lies outside the repo and is read live.
+Both files are **frozen when `pawl start` runs** (copied to `state/<session>/repo-env.start` and `repos-env.start`). Changes made to them during the run (e.g. `VERIFY_CMD="true"` or `REVIEWER=none`) have no effect on the hook; they only apply to the next `start` or to `verify.sh`/`review.sh` run by hand. To change a running run, use `pawl set ... --session` (or `/reviewer`, `/auto-push`).
 
 ### What `verify.sh` checks
 
 1. **Forbidden files** among the changes (working tree, index, unpushed commits, and every commit since the session started, including files that were added and deleted again): by default typical secret/credential files: `.env` and `.env.*` (except `.env.example`, `.env.sample`, `.env.template`), `*.pem`, `*.key`, `id_rsa*` and `credentials.json`. Add project-specific folders or extensions via `FORBIDDEN_REGEX` (e.g. data folders, `*.csv`, `*.xlsx`); `ALLOW_REGEX` lifts a match. Both can be set per repo in `~/.pawl/repos/<folder-name>.env`. Only file names are reported, never contents.
-2. **Python/uv** (`pyproject.toml`): `ruff check`, `ruff format --check`, `mypy` (if configured), `pytest` (if present)
-3. **Node** (`package.json` with a test script): `npm test`
-4. **Rust** (`Cargo.toml`): `cargo test`
-5. Or replace all of the above with `VERIFY_CMD`.
-6. Optionally, with `AUTO_PUSH=1`: `git push` (never `--force`, never on `main`/`master`) and `gh run watch` for the CI run. In an pawl run the push happens only **after** the reviewer (if any) answered `VERDICT: OK`; run by hand, `verify.sh` pushes right after the checks (`--no-push` / `--push-only` split the two).
+2. **Protected files**, the files that decide what "the checks pass" means (see below).
+3. **Python/uv** (`pyproject.toml`): `ruff check`, `ruff format --check`, `mypy` (if configured), `pytest` (if present)
+4. **Node** (`package.json` with a test script): `npm test`
+5. **Rust** (`Cargo.toml`): `cargo test`
+6. Or replace 3 to 5 with `VERIFY_CMD`.
+7. Optionally, with `AUTO_PUSH=1`: `git push` (never `--force`, never on `main`/`master`) and `gh run watch` for the CI run. In an pawl run the push happens only **after** the reviewer (if any) answered `VERDICT: OK`; run by hand, `verify.sh` pushes right after the checks (`--no-push` / `--push-only` split the two).
 
 **Session base:** `pawl start` stores the current `HEAD` in `state/<session>/base-sha`. `verify.sh` and `review.sh` compare against it, so every commit Claude makes during the run is checked and reviewed, not only the last one or the uncommitted changes. Without a base (e.g. `verify.sh` run by hand) they fall back to upstream/`HEAD`.
 
 Log: `~/.pawl/state/<session>/last-verify.log`.
+
+### Protected files: checks Claude cannot loosen
+
+Claude works inside the repo, and so do the tests and check configs. On every check, pawl compares them with the session base:
+
+| Change since the start of the run | What happens |
+|---|---|
+| A test file is deleted | blocks |
+| More `skip`/`xfail`/`.only`/`xit`/`t.Skip`/`#[ignore]`/`@Disabled` markers in a test file | blocks |
+| A check config changed: `ruff.toml`, `mypy.ini`, `pytest.ini`, `tox.ini`, `.coveragerc`, `.flake8`, `tsconfig*.json`, ESLint/Prettier/Biome, Jest/Vitest/Mocha, `clippy.toml`, `.golangci.yml`, `.pre-commit-config.yaml`, `.github/workflows/`, or a file matching `PROTECTED_REGEX` | blocks |
+| The check part of `package.json` (test/lint/type/format scripts, `jest`, `eslintConfig` ...), `pyproject.toml`/`setup.cfg` (`[tool.ruff]`, `[tool.mypy]`, `[tool.pytest]`, `[tool.coverage]` ...) or `Cargo.toml` (`[lints]`) changed | blocks |
+| Anything under `.claude/`, or `.pawl.env` | blocks |
+| An existing test file changed otherwise | reported |
+
+New files are fine (a new test, a first `ruff.toml`), so is a new dependency in `package.json` or `pyproject.toml`.
+
+**blocks** means the check fails with `protected-files`, Claude is asked to undo the change or explain it in `notes/assumptions.md`, and you get a notification right away ("approval needed"). If the change is right, allow it:
+
+```bash
+pawl allow-protected --list      # what is waiting
+pawl allow-protected [name]      # allow exactly these versions; Claude is told to carry on
+```
+
+or `/allow list` and `/allow` in the dashboard. A later change to the same file needs a new approval. **reported** changes, and allowed ones, are listed in the check log, given to the reviewers with the instruction to judge whether they weaken a check, and counted in the notification ("Claude changed 2 protected files").
+
+`PROTECTED_MODE=report` only reports, `off` turns this off (per repo in `~/.pawl/repos/<folder>.env`).
 
 ## Reviewers (optional)
 
@@ -302,7 +333,10 @@ The topic is effectively a password: keep it long and random, and don't share it
 ## Security & privacy
 
 - `auto` mode removes many permission prompts from Claude. Only use pawl in repos and folders where you are comfortable with that.
-- Claude gets extra write access only to `state/<session>/notes/` (for `assumptions.md`), not to the hook's counters and fingerprints. The checks themselves (tests, `package.json` scripts, `pyproject.toml`) live in the repo, so review what Claude changed there before you trust a green run.
+- **What Claude can write.** The repo, and extra access only to `state/<session>/notes/` (for `assumptions.md`). Its settings for the run (`.pawl.env`, `~/.pawl/repos/<folder>.env`) are frozen at start; the run settings change only through `pawl set`, which you drive. Changes to tests and check configs inside the repo are detected and, where they can weaken the checks, block until you allow them (see [Protected files](#protected-files-checks-claude-cannot-loosen)).
+- **What pawl does not do.** It is not a sandbox. In `auto` mode Claude Code can run shell commands, and a determined agent could write files outside the repo (including `~/.pawl/`). The run rules forbid it and Claude Code's auto mode checks for it, but pawl detects weakened checks, it cannot make them impossible. Read the diff of a run (`git diff $(cat ~/.pawl/state/<session>/base-sha)`) before you merge it.
+- **What the hook reads.** The repo's working tree and history since the session base, the frozen settings, `state/<session>/settings.env`, and its own counters. It never sources a file from the repo as shell code.
+- **What leaves the machine.** Reviewer prompts (the filtered diff and the list of protected changes) go to Google (`agy`) or OpenAI (`codex`); `git push` goes to your remote only with `AUTO_PUSH=1`; notifications to ntfy.sh carry short status lines with file names, never contents.
 - Reviewers send the (filtered) diff to OpenAI or Google. For client projects, check beforehand whether this is contractually allowed (e.g. a data processing agreement).
 - The watchdog only touches its own tmux session; `stop` only ends `pawl-*` sessions (and `ac-*` from before the rename), their watchdog and the processes started inside that session.
 - Tokens/secrets are never logged; `config.env` has permissions 600 and is listed in `.gitignore`.
@@ -312,10 +346,9 @@ The topic is effectively a password: keep it long and random, and don't share it
 
 pawl is still 0.x. Until 1.0 (see [docs/ROADMAP.md](docs/ROADMAP.md)), know these:
 
-- **Claude can loosen checks that live in the repo.** Tests, lint/type settings and `package.json`
-  scripts are in the repo, and `~/.pawl/repos/<folder>.env` is read live during a run. A green
-  run means "the checks as they are now passed": look at what Claude changed in tests and configs
-  (`git diff <base>` with the base from `state/<session>/base-sha`) before you trust it.
+- **Protected files catch the common ways to loosen checks, not all of them.** A weakened assertion
+  inside a test, or a check moved into a file pawl does not know, is only reported to the reviewers.
+  Add such files to `PROTECTED_REGEX`, and read the diff of a run before you merge it.
 - **Dialogs in Claude Code block a run.** Popups such as plugin recommendations wait for an answer;
   the watchdog notifies you after about two intervals but does not close them. Answer them in the
   dashboard (Enter on an empty line) or with `pawl attach`.

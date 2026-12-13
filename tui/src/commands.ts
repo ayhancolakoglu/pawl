@@ -215,6 +215,28 @@ export const COMMANDS: Command[] = [
 		},
 	},
 	{
+		name: 'allow',
+		args: '[list]',
+		summary: 'Allow the test/check-config changes the run is waiting on (list: only show them)',
+		needsSession: true,
+		argHints: () => [
+			{ value: 'list', note: 'show what is waiting, allow nothing' },
+		],
+		run: (args, _raw, ctx) => {
+			const r = needRun(ctx);
+			if (r) return r;
+			const s = ctx.session as string;
+			const a = (args[0] ?? '').toLowerCase().replace(/^--/, '');
+			if (a === 'list') return cliResult(['allow-protected', s, '--list'], 'Protected changes', 'output');
+			if (a) return { kind: 'flash', text: 'Usage: /allow [list]', tone: 'warn' };
+			return {
+				kind: 'confirm',
+				prompt: `Allow the protected changes in ${s} (tests, check configs)? See them first with /allow list.`,
+				run: () => cliResult(['allow-protected', s], 'Allow', 'output'),
+			};
+		},
+	},
+	{
 		name: 'goal',
 		args: '[condition]',
 		summary: 'Show the run\'s goal, or give it a new /goal (replaces the current one)',

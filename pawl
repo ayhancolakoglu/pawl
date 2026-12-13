@@ -31,6 +31,7 @@ Run
   stop [name] [--after-milestone]
                             Stop now, or once Claude has finished and committed the current milestone
   send [name] <text>        Type a message (or a Claude slash command) into the run
+  allow-protected [name]    Allow the test/check-config changes the run is waiting on
 
 Watch
   ui [name]                 Dashboard: live Claude pane, checks, reviews, push/CI, watchdog, slash commands
@@ -117,6 +118,19 @@ Where it is saved:
   --global         the global default (~/.pawl/config.env)
 EOF
     ;;
+    allow-protected) cat <<'EOF'
+Usage: pawl allow-protected [name] [--list]
+
+pawl compares the files that decide whether the checks pass with the start of the run: tests, lint/type/
+test configs, check settings in package.json/pyproject.toml/setup.cfg/Cargo.toml, CI workflows,
+.claude/ and .pawl.env. A deleted test, a new skip/only marker or a changed check config makes the
+checks fail until you allow it (PROTECTED_MODE=block, the default). This command shows those changes,
+allows exactly these versions of the files and tells Claude to carry on. A later change to the same file
+needs a new approval.
+  --list   only show what is waiting, allow nothing
+Settings: PROTECTED_MODE=block|report|off, PROTECTED_REGEX (more files that block when they change).
+EOF
+    ;;
     ui) bash "$0" ui --help ;;
     *) usage ;;
   esac
@@ -189,11 +203,15 @@ cmd_start() {
   # Freeze <repo>/.pawl.env for this run (the hook reads this copy, not the live file)
   local repofile; repofile="$(ac_repo_settings_file "$repo")"
   if [ -f "$repofile" ]; then cp "$repofile" "$sd/repo-env.start"; else : > "$sd/repo-env.start"; fi
+  # ... and ~/.pawl/repos/<folder>.env: it is outside the repo but writable, so it is frozen too
+  local outfile; outfile="$(ac_repo_env_file "$repo")"
+  if [ -f "$outfile" ]; then cp "$outfile" "$sd/repos-env.start"; else : > "$sd/repos-env.start"; fi
   # Claude only gets write access to notes/ (assumptions.md), not to the hook's state files
   mkdir -p "$sd/notes"
   rm -f "$sd"/hook-blocks "$sd"/review-blocks "$sd"/last-ok-fp "$sd"/last-review-fp "$sd"/last-review-result \
         "$sd"/last-push-fp "$sd"/last-notified-fp "$sd"/watchdog.pid \
-        "$sd"/stop-requested "$sd"/stop-commit-blocks "$sd"/stop-notified "$sd"/last-review-reviewer "$sd"/settings.env
+        "$sd"/stop-requested "$sd"/stop-commit-blocks "$sd"/stop-notified "$sd"/last-review-reviewer "$sd"/settings.env \
+        "$sd"/protected.txt "$sd"/protected-blocked "$sd"/protected-allowed "$sd"/protected-notified
   printf '%s\n' "$repo" > "$sd/repo"
   # Run-level settings from the command line; "pawl set" / the dashboard change them during the run
   if [ -n "${AC_REVIEWER:-}" ]; then ac_set_env_value "$sd/settings.env" REVIEWER "$AC_REVIEWER"; fi
@@ -216,6 +234,7 @@ cmd_start() {
 - Work autonomously. Do not ask the human questions: decide based on the project rules (CLAUDE.md, README, docs/).
 - Log every assumption/decision in $sd/notes/assumptions.md (date, question, decision, reasoning).
 - Do not edit .pawl.env or anything under $AC_HOME to change how your work is checked; those settings are fixed for this run.
+- Do not weaken the project's checks: do not delete or skip tests (skip, xfail, .only), weaken assertions, or loosen lint, type, test or coverage settings, CI workflows or .claude/. Such changes block the checks until the human allows them. Fix the code instead; if a test is really wrong, explain why in $sd/notes/assumptions.md.
 - After each major step, the project checks run automatically when you stop. If they fail, fix the cause.
 - Commit your work yourself on the current branch: one commit per finished step or milestone, once it works and its tests pass, with a clear message saying what changed. Do not leave finished work uncommitted. Do not switch or create branches unless the plan says so, and do not rewrite history (no amend of earlier commits, rebase or reset --hard).
 - Never commit secrets, credentials, private keys or .env files, and never commit data files the project marks as private. Never use "git push --force". $push_rule
@@ -327,6 +346,42 @@ handle_trust() {
   fi
 }
 
+cmd_allow_protected() {
+  local name="" list=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --list) list=1; shift ;;
+      -h|--help) help_for allow-protected; return 0 ;;
+      -*) die "unknown option: $1 (see: pawl help allow-protected)" ;;
+      *) name="$1"; shift ;;
+    esac
+  done
+  local s sd repo pending
+  s="$(pick_session "$name")"
+  sd="$AC_STATE_ROOT/$s"
+  repo="$(session_repo "$s")"
+  [ -n "$repo" ] && [ -d "$repo" ] || die "repo of $s not found."
+  pending="$( cd "$repo" && ac_load_repo_env "$repo" "$s" && PROTECTED_MODE=block ac_protected_scan "$sd" > "$sd/protected.txt" \
+              && ac_protected_pending "$sd/protected.txt" "$sd/protected-allowed" )"
+  if [ -z "$pending" ]; then
+    rm -f "$sd/protected-blocked"
+    echo "Nothing is waiting for approval in $s."
+    return 0
+  fi
+  echo "Protected changes in $s ($repo):"
+  printf '%s\n' "$pending" | while IFS='	' read -r _ pk pp _; do echo "  $pp: $(ac_protected_label "$pk")"; done
+  if [ "$list" -eq 1 ]; then echo "Allow them with: pawl allow-protected $s"; return 0; fi
+  printf '%s\n' "$pending" | sed 's/^block	//' >> "$sd/protected-allowed"
+  rm -f "$sd/protected-blocked"
+  echo 0 > "$sd/hook-blocks"
+  printf '%s %s\n' "$(ac_now)" "Protected changes allowed by the user: $(printf '%s\n' "$pending" | cut -f3 | paste -sd' ' -)" >> "$sd/watchdog.log"
+  echo "Allowed. A later change to these files needs a new approval."
+  if tmux has-session -t "$s" 2>/dev/null; then
+    tmux send-keys -t "$s" -l "The human allowed your changes to these protected files: $(printf '%s\n' "$pending" | cut -f3 | paste -sd, - | sed 's/,/, /g'). Carry on with the goal." 2>/dev/null \
+      && sleep 0.3 && tmux send-keys -t "$s" Enter 2>/dev/null && echo "Told Claude to carry on."
+  fi
+}
+
 cmd_attach() {
   need tmux "brew install tmux"
   local s; s="$(pick_session "${1:-}")"
@@ -375,6 +430,7 @@ cmd_status() {
     if watchdog_pid_alive "$sd"; then echo "    Watchdog: running"; else echo "    Watchdog: OFF"; fi
     if [ -f "$sd/last-verify.log" ]; then echo "    Last check: $(grep -E '^RESULT' "$sd/last-verify.log" | tail -n 1) ($(date -r "$sd/last-verify.log" '+%Y-%m-%d %H:%M'))"; else echo "    Last check: none yet"; fi
     echo "    Hook blocks: $(cat "$sd/hook-blocks" 2>/dev/null || echo 0)/$MAX_HOOK_BLOCKS"
+    [ -s "$sd/protected-blocked" ] && echo "    Waiting for you: $(grep -c . "$sd/protected-blocked") protected change(s), see: pawl allow-protected $s"
     [ -f "$sd/stop-requested" ] && echo "    Stop after milestone: requested $(cat "$sd/stop-requested")"
     [ -f "$sd/notes/assumptions.md" ] && echo "    Assumptions log: $sd/notes/assumptions.md"
   done
@@ -778,6 +834,7 @@ case "$1" in
   status) cmd_status ;;
   stop) shift; cmd_stop "$@" ;;
   send) shift; cmd_send "$@" ;;
+  allow-protected|allow) shift; cmd_allow_protected "$@" ;;
   set) shift; cmd_set "$@" ;;
   config|settings) cmd_config ;;
   test-notify) bash "$HERE/notify.sh" "pawl test" "If you can read this, notifications work." && echo "Test notification sent (desktop$([ -n "$NTFY_TOPIC" ] && echo ' + ntfy'))." ;;
