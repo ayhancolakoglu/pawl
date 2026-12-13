@@ -7,6 +7,8 @@
 
 *A pawl is the catch in a ratchet that lets it turn one way only: progress is kept, nothing slips back.*
 
+![The pawl dashboard: run status, Claude's screen and the slash command menu](docs/dashboard.png)
+
 Let [Claude Code](https://code.claude.com) keep working on your Mac (or Linux machine) **autonomously, with checks and monitoring**, at no extra cost beyond your existing subscription. A small Bash setup that combines Claude Code's own building blocks (`/goal`, Stop hook, auto mode) with hard quality gates, a watchdog and optional second reviewers (Gemini "agy", OpenAI "codex").
 
 > Independent community project, not affiliated with Anthropic, OpenAI or Google. Use at your own risk (see [Security & privacy](#security--privacy)).

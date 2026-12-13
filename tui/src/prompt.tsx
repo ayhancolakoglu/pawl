@@ -184,9 +184,11 @@ export function CommandMenu({ api, width }: { api: PromptApi; width: number }) {
 		<Box flexDirection="column" paddingX={2} width={width}>
 			{api.menu.map((m, i) => (
 				<Box key={m.label} height={1} overflow="hidden">
-					<Text color={i === api.menuSel ? ACCENT : undefined} bold={i === api.menuSel}>
-						{(i === api.menuSel ? '❯ ' : '  ') + m.label.padEnd(labelW).slice(0, labelW)}
-					</Text>
+					<Box width={labelW + 2} flexShrink={0}>
+						<Text color={i === api.menuSel ? ACCENT : undefined} bold={i === api.menuSel} wrap="truncate-end">
+							{(i === api.menuSel ? '❯ ' : '  ') + m.label}
+						</Text>
+					</Box>
 					<Text dimColor wrap="truncate-end">
 						{m.note ?? ''}
 					</Text>

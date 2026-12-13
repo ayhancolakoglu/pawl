@@ -16840,7 +16840,7 @@ function CommandMenu({ api, width }) {
   if (api.menu.length === 0 || api.confirm) return null;
   let labelW = Math.min(46, Math.max(...api.menu.map((m) => m.label.length)) + 2);
   return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { flexDirection: "column", paddingX: 2, width, children: api.menu.map((m, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: i === api.menuSel ? ACCENT : void 0, bold: i === api.menuSel, children: (i === api.menuSel ? "\u276F " : "  ") + m.label.padEnd(labelW).slice(0, labelW) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { width: labelW + 2, flexShrink: 0, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: i === api.menuSel ? ACCENT : void 0, bold: i === api.menuSel, wrap: "truncate-end", children: (i === api.menuSel ? "\u276F " : "  ") + m.label }) }),
     /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, wrap: "truncate-end", children: m.note ?? "" })
   ] }, m.label)) });
 }
@@ -17244,7 +17244,7 @@ function useTermSize() {
 // src/main.tsx
 import { existsSync as existsSync3 } from "node:fs";
 import { join as join3 } from "node:path";
-var import_jsx_runtime3 = __toESM(require_jsx_runtime(), 1), VERSION = "0.2.0", HELP = `pawl ui [name] [options]
+var import_jsx_runtime3 = __toESM(require_jsx_runtime(), 1), VERSION = "0.3.0", HELP = `pawl ui [name] [options]
 
 Opens a dashboard for an pawl run: status bar (checks, reviewers, push/CI, watchdog, blocks),
 tabs for the live Claude pane and the logs, and a prompt. Without a name it opens the only running

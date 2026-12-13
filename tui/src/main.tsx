@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { execute } from './commands.js';
 import { STATE_ROOT, listSessions, loadMeta, readStatus, releaseClaudeSize, sessionOf, tmuxSessions } from './state.js';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 
 const HELP = `pawl ui [name] [options]
 

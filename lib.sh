@@ -11,7 +11,7 @@ if [ -z "${AC_HOME:-}" ]; then
 fi
 AC_STATE_ROOT="$AC_HOME/state"
 # shellcheck disable=SC2034  # used by the scripts that source this file
-AC_VERSION="0.2.0"
+AC_VERSION="0.3.0"
 # Directory of these scripts (used for calls between scripts)
 # shellcheck disable=SC2034
 AC_BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
