@@ -16405,7 +16405,7 @@ function stripAnsi2(s) {
 function looksLikePrompt(lines) {
   let tail = lines.slice(-15).map(stripAnsi2).join(`
 `);
-  return /Do you want to|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel/i.test(tail);
+  return /Do you want to|Do you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel/i.test(tail);
 }
 function clientsAttached(session) {
   let out = run("tmux", ["list-clients", "-t", session, "-F", "#{client_name}"]);
@@ -16414,6 +16414,9 @@ function clientsAttached(session) {
 }
 function sendToClaude(session, text) {
   return run("tmux", ["send-keys", "-t", session, "-l", text]) === void 0 ? !1 : (setTimeout(() => run("tmux", ["send-keys", "-t", session, "Enter"]), 400), !0);
+}
+function sendKeyToClaude(session, key) {
+  return run("tmux", ["send-keys", "-t", session, key]) !== void 0;
 }
 function fitClaude(session, cols, rows) {
   run("tmux", ["resize-window", "-t", session, "-x", String(cols), "-y", String(rows)]);
@@ -16761,6 +16764,10 @@ function useCommandLine({ ctx, active, onResult, onNav, onQuit }) {
         return;
       }
       if (key.return) {
+        if (!cur.trim()) {
+          cur && setInput(""), onNav(ch, key, !0);
+          return;
+        }
         if (list.length > 0) {
           let s = list[sel], typing = cur.indexOf(" ") === -1, exact = typing && execTyped(cur);
           if (typing && !exact) {
@@ -17077,6 +17084,10 @@ function Dashboard({ session, cols, rows, interactive: interactive2 = !0, initia
     }
   }, nav = (ch, key, empty) => {
     let idx = TABS.findIndex((t) => t.id === tab2), go = (i) => goTab(TABS[(i + TABS.length) % TABS.length].id);
+    if (key.return) {
+      status.alive && activity.current.prompt ? (output && setOutput(null), goTab("claude"), flashMsg(sendKeyToClaude(session, "Enter") ? "Pressed Enter in Claude (its highlighted choice)." : "Could not reach the session.", "ok")) : status.alive && flashMsg("Type a message first. Enter on an empty line only answers a dialog Claude is showing.");
+      return;
+    }
     key.escape ? (output && setOutput(null), setOffset(0)) : key.tab ? go(key.shift ? idx - 1 : idx + 1) : key.meta && /^[1-6]$/.test(ch) ? go(Number(ch) - 1) : empty && key.rightArrow ? go(idx + 1) : empty && key.leftArrow ? go(idx - 1) : key.upArrow ? setOffset((o) => Math.min(maxOffset, o + 1)) : key.downArrow ? setOffset((o) => Math.max(0, Math.min(o, maxOffset) - 1)) : key.pageUp ? setOffset((o) => Math.min(maxOffset, o + panelHeight - 1)) : key.pageDown ? setOffset((o) => Math.max(0, Math.min(o, maxOffset) - panelHeight + 1)) : key.home ? setOffset(maxOffset) : key.end && setOffset(0);
   }, api = useCommandLine({ ctx, active: interactive2, onResult, onNav: (c, k, e) => nav(c, k, e), onQuit: () => done({ kind: "quit" }) }), panelHeight = Math.max(3, rows - 6 - 1 - 2 - api.menuRows - 3 - 1 - 1), panelWidth = Math.max(10, cols - 4);
   (0, import_react30.useEffect)(() => {
@@ -17135,7 +17146,7 @@ function Dashboard({ session, cols, rows, interactive: interactive2 = !0, initia
     /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { borderStyle: "round", borderColor: output ? output.tone === "bad" ? "red" : ACCENT : "gray", flexDirection: "column", width: cols, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(ScrollView, { lines: content.lines, height: panelHeight, offset: scrolled, empty: content.empty }) }),
     /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(CommandMenu, { api, width: cols }),
     /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(PromptBox, { api, width: cols, placeholder }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { paddingX: 1, height: 1, overflow: "hidden", children: flash ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: flash.tone ? FLASH_COLOR[flash.tone] : "yellow", wrap: "truncate-end", children: flash.text }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { dimColor: !0, wrap: "truncate-end", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { paddingX: 1, height: 1, overflow: "hidden", children: flash ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: flash.tone ? FLASH_COLOR[flash.tone] : "yellow", wrap: "truncate-end", children: flash.text }) : status.alive && activity.current.prompt ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: "yellow", wrap: "truncate-end", children: "Claude is waiting for an answer: Enter on an empty line picks its highlighted choice \xB7 /attach to choose yourself" }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { dimColor: !0, wrap: "truncate-end", children: [
       scrolled > 0 ? `\u2191 ${scrolled} lines up (End: follow) \xB7 ` : "",
       "Enter send \xB7 / commands \xB7 Tab switch tab \xB7 \u2191\u2193 PgUp/PgDn scroll \xB7 /help \xB7 Ctrl+C quit"
     ] }) })

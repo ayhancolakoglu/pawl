@@ -76,6 +76,12 @@ export function useCommandLine({ ctx, active, onResult, onNav, onQuit }: PromptO
 				return;
 			}
 			if (key.return) {
+				if (!cur.trim()) {
+					// Enter on an empty line belongs to the screen (open the selected run, confirm a dialog)
+					if (cur) setInput('');
+					onNav(ch, key, true);
+					return;
+				}
 				if (list.length > 0) {
 					const s = list[sel];
 					const typing = cur.indexOf(' ') === -1; // still typing the command name

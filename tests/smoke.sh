@@ -430,6 +430,15 @@ if command -v tmux >/dev/null 2>&1; then
     check "ui: //compact sends /compact to Claude" grep -qx '/compact' "$TMP/claude-input.txt"
     check "ui: plain text goes to Claude" grep -q 'plain text for claude' "$TMP/claude-input.txt"
     check "ui /help lists the commands" bash -c 'bash "$1" ui selftest12 --exec /help | grep -q "/reviewer \[slot\]"' _ "$ROOT/auto-claude"
+    # keyboard: the run list opens the selected run with Enter on an empty line
+    U12="smoke-uikeys-$$"
+    tmux new-session -d -s "$U12" -x 120 -y 36 "AC_HOME='$AC_HOME' bash '$ROOT/auto-claude' ui selftest12; sleep 20"
+    sleep 2
+    tmux send-keys -t "$U12" -l "/sessions"; sleep 0.5; tmux send-keys -t "$U12" Enter; sleep 1.5
+    check "ui: /sessions shows the run list" bash -c 'tmux capture-pane -p -t "$1" | grep -q "auto-claude · runs"' _ "$U12"
+    tmux send-keys -t "$U12" Enter; sleep 2
+    check "ui: Enter in the run list opens the selected run" bash -c 'tmux capture-pane -p -t "$1" | grep -q "auto-claude ac-selftest12"' _ "$U12"
+    tmux kill-session -t "$U12" 2>/dev/null
     bash "$ROOT/auto-claude" ui selftest12 --exec "/stop after-milestone" >/dev/null 2>&1
     check "ui /stop after-milestone records the request" [ -f "$AC_HOME/state/ac-selftest12/stop-requested" ]
     bash "$ROOT/auto-claude" ui selftest12 --exec "/stop" >/dev/null 2>&1
