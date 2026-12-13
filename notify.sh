@@ -6,7 +6,7 @@ set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 ac_load_config
 
-TITLE="${1:-auto-claude}"
+TITLE="${1:-pawl}"
 MSG="${2:-}"
 # Keep it short (max. 240 characters); turn line breaks into spaces
 MSG="$(printf '%s' "$MSG" | tr '\n\r' '  ' | cut -c1-240)"

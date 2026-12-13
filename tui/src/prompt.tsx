@@ -1,5 +1,5 @@
 // prompt.tsx - the always-on command line at the bottom of the dashboard (like Claude Code's own prompt):
-// plain text goes to Claude, /commands run auto-claude commands, with a completion menu.
+// plain text goes to Claude, /commands run pawl commands, with a completion menu.
 import React, { useRef, useState } from 'react';
 import { Box, Text, useInput, type Key } from 'ink';
 import { execute, findCommand, suggestions, type CmdContext, type CmdResult, type Suggestion } from './commands.js';

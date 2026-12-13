@@ -177,7 +177,7 @@ function StatusBar({ meta, status, activity, now, width }: { meta: SessionMeta; 
 		<Box flexDirection="column" borderStyle="round" borderColor={ACCENT} paddingX={1} width={width}>
 			<Box height={1} overflow="hidden">
 				<Text bold color={ACCENT}>
-					✻ auto-claude
+					✻ pawl
 				</Text>
 				<Text> {meta.session}</Text>
 				<Text dimColor>{'  ·  '}</Text>
@@ -472,7 +472,7 @@ export function Dashboard({ session, cols, rows, interactive = true, initialTab 
 		return () => clearInterval(t);
 	}, [meta, interactive]);
 
-	// Settings can also change from a terminal ("auto-claude set ..."): re-read them every few seconds
+	// Settings can also change from a terminal ("pawl set ..."): re-read them every few seconds
 	useEffect(() => {
 		if (!interactive) return;
 		const t = setInterval(() => {
@@ -650,7 +650,7 @@ export function SessionPicker({ onExit }: { onExit: (a: ExitAction) => void }) {
 		<Box flexDirection="column" width={cols}>
 			<Box flexDirection="column" borderStyle="round" borderColor={ACCENT} paddingX={1}>
 				<Text bold color={ACCENT}>
-					✻ auto-claude · runs
+					✻ pawl · runs
 				</Text>
 				<Text> </Text>
 				{sessions.length === 0 ? (

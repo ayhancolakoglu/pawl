@@ -1,0 +1,790 @@
+#!/bin/bash
+# pawl - starts Claude Code in a tmux session with a check hook, a watchdog and an optional second reviewer.
+# Help: pawl help
+set -euo pipefail
+
+# Resolve symlinks so lib.sh is found (whether called via ~/.local/bin or ~/.pawl)
+SRC="$0"
+while [ -L "$SRC" ]; do
+  t="$(readlink "$SRC")"
+  case "$t" in /*) SRC="$t" ;; *) SRC="$(dirname "$SRC")/$t" ;; esac
+done
+HERE="$(cd "$(dirname "$SRC")" && pwd)"
+# shellcheck disable=SC1091
+. "$HERE/lib.sh"
+ac_load_config
+
+die() { echo "Error: $*" >&2; exit 1; }
+onoff() { if [ "${1:-0}" = "1" ]; then echo on; else echo off; fi; }
+need() { command -v "$1" >/dev/null 2>&1 || die "'$1' is missing. $2"; }
+
+usage() {
+  cat <<EOF
+pawl $AC_VERSION - run Claude Code autonomously, with checks, reviewers and monitoring
+
+Usage: pawl [command] [args]     (no command in a terminal: opens the dashboard)
+
+Run
+  init <dir> ["idea"]       Set up a new project and plan it with Claude (docs/PLAN.md)
+  start [repo] --plan F     Start a run in tmux (repo defaults to the current folder)
+       [--goal "text"] [--reviewer LIST] [--push] [--name NAME]
+  stop [name] [--after-milestone]
+                            Stop now, or once Claude has finished and committed the current milestone
+  send [name] <text>        Type a message (or a Claude slash command) into the run
+
+Watch
+  ui [name]                 Dashboard: live Claude pane, checks, reviews, push/CI, watchdog, slash commands
+  status                    Running runs and their settings
+  attach [name]             Attach to the tmux session (detach: Ctrl+B, then D)
+
+Settings
+  set reviewer [SLOT] NAME  Reviewers: agy, codex, a list (agy,codex), both or none; SLOT 1/2 sets one slot
+  set auto-push on|off      Push (never --force, never main/master) + wait for CI after checks and review
+       [--session NAME | --repo DIR | --global] [--run-only]
+  config                    Show the settings files and their values
+
+Setup
+  doctor                    Check requirements (tmux, claude, gh, agy, codex, node ...)
+  test-notify               Send a test notification (desktop + ntfy if a topic is set)
+  ntfy-topic                Show the ntfy topic to subscribe to (only in your own terminal!)
+  version                   Print the version
+  help [command]            This help, or details for one command
+
+Settings: $AC_HOME/config.env  |  Docs: https://github.com/ayhancolakoglu/pawl#readme
+EOF
+}
+
+help_for() { # <command>: detailed help for one command
+  case "$1" in
+    init) cat <<'EOF'
+Usage: pawl init <dir> ["short idea"] [--template] [--no-commit] [--force]
+
+Prepares a new project: creates <dir> and docs/, runs git init -b main if needed, adds a neutral
+.gitignore (never overwrites an existing one) and creates docs/PLAN.md via a short interactive
+planning interview with Claude Code (you answer its questions).
+  --template    write an offline plan template instead of asking Claude
+  --no-commit   do not commit .gitignore and docs/PLAN.md
+  --force       overwrite an existing docs/PLAN.md
+EOF
+    ;;
+    start) cat <<'EOF'
+Usage: pawl start [repo] [--plan FILE] [--goal "text"] [--reviewer LIST] [--push] [--name NAME] [--trust]
+
+Starts Claude Code in a tmux session (pawl-<folder>) with the Stop hook (checks, reviewers, push) and the
+watchdog. repo defaults to the current folder. At least --plan or --goal is required.
+  --plan FILE       work through this plan (relative to the repo), e.g. docs/PLAN.md
+  --goal "text"     the goal for /goal (with --plan: added to it)
+  --reviewer LIST   agy | codex | both | none | an ordered list such as codex,agy
+  --push            push after checks and review pass, then wait for CI (never --force, never main/master)
+  --name NAME       session name instead of the folder name
+  --trust           answer Claude Code's "Do you trust the files in this folder?" with yes if it asks
+                    (first run in a folder). Without it you are asked in the terminal, or the run waits.
+Examples:
+  pawl start --plan docs/PLAN.md
+  pawl start ~/Projects/app --goal "All tests green" --reviewer agy,codex --push
+EOF
+    ;;
+    stop) cat <<'EOF'
+Usage: pawl stop [name] [--after-milestone]
+
+Without options: stops right away. Ends the session, its watchdog and any check, reviewer or push still
+running. Uncommitted changes stay in the working tree.
+  --after-milestone   ask Claude to finish and commit the current milestone; the run ends by itself once
+                      the checks and the review pass
+The name is optional while only one run is active.
+EOF
+    ;;
+    send) cat <<'EOF'
+Usage: pawl send [name] <text>
+
+Types <text> into Claude's prompt in the run and presses Enter. Works for messages and for Claude Code's
+own slash commands, e.g.: pawl send "/compact". With several runs, give the name first.
+EOF
+    ;;
+    set) cat <<'EOF'
+Usage: pawl set <setting> <value...> [--session NAME | --repo DIR | --global] [--run-only]
+
+Settings:
+  reviewer NAME|LIST        agy, codex, both, none, or an ordered list: agy,codex  codex,agy
+  reviewer SLOT NAME|none   set or clear one slot: "reviewer 1 agy", "reviewer 2 codex", "reviewer 2 none"
+  auto-push on|off
+
+Where it is saved:
+  (default)        the running run, if exactly one is active, else the global default
+  --session NAME   a running run: applies from its next check on, and is also saved as the default for
+                   that repo (~/.pawl/repos/<folder>.env) unless --run-only is given
+  --repo DIR       the default for one repo (~/.pawl/repos/<folder>.env)
+  --global         the global default (~/.pawl/config.env)
+EOF
+    ;;
+    ui) bash "$0" ui --help ;;
+    *) usage ;;
+  esac
+}
+
+session_of() { # name -> tmux session
+  local n="$1"
+  case "$n" in pawl-*|ac-*) echo "$n"; return ;; esac
+  n="$(ac_sanitize_name "$n")"
+  # a run started before the rename keeps its "ac-" name
+  if ! tmux has-session -t "pawl-$n" 2>/dev/null && { tmux has-session -t "ac-$n" 2>/dev/null || [ -d "$AC_STATE_ROOT/ac-$n" ]; } \
+     && [ ! -d "$AC_STATE_ROOT/pawl-$n" ]; then echo "ac-$n"; else echo "pawl-$n"; fi
+}
+list_sessions() { tmux list-sessions -F '#{session_name}' 2>/dev/null | grep -E "$ac_session_re" || true; }
+pick_session() { # optional name; otherwise the only running session
+  if [ -n "${1:-}" ]; then session_of "$1"; return; fi
+  local s n
+  s="$(list_sessions)"
+  n="$(printf '%s' "$s" | grep -c . || true)"
+  if [ "$n" -eq 1 ]; then echo "$s"; return; fi
+  if [ "$n" -eq 0 ]; then die "no pawl session is running."; fi
+  die "several sessions are running, please specify a name: $(printf '%s' "$s" | tr '\n' ' ')"
+}
+watchdog_pid_alive() { # <state-dir>
+  local p
+  p="$(cat "$1/watchdog.pid" 2>/dev/null || true)"
+  [ -n "$p" ] && kill -0 "$p" 2>/dev/null && ps -p "$p" -o command= 2>/dev/null | grep -q 'watchdog.sh'
+}
+
+cmd_start() {
+  local repo_arg="" goal="" plan="" push="" reviewer="" name="" trust=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --goal|--plan|--reviewer|--name)
+        [ $# -ge 2 ] || die "$1 requires a value (see: pawl help start)"
+        case "$1" in --goal) goal="$2" ;; --plan) plan="$2" ;; --reviewer) reviewer="$2" ;; --name) name="$2" ;; esac
+        shift 2 ;;
+      --push) push=1; shift ;;
+      --no-push) push=0; shift ;;
+      --trust) trust=1; shift ;;
+      -h|--help) help_for start; return 0 ;;
+      -*) die "unknown option: $1 (see: pawl help start)" ;;
+      *) [ -z "$repo_arg" ] || die "unexpected argument: $1 (see: pawl help start)"; repo_arg="$1"; shift ;;
+    esac
+  done
+  [ -n "$repo_arg" ] || repo_arg="."
+  need tmux "Install it with: brew install tmux"
+  need claude "Install Claude Code: https://code.claude.com"
+  local repo
+  repo="$(cd "$repo_arg" 2>/dev/null && pwd -P)" || die "directory not found: $repo_arg"
+  git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$repo is not a Git repo."
+  if [ -n "$reviewer" ]; then
+    reviewer="$(ac_reviewer_canon "$reviewer")" || die "--reviewer: use agy, codex, both, none or a list such as agy,codex"
+    export AC_REVIEWER="$reviewer"
+  fi
+  if [ -n "$push" ]; then export AC_AUTO_PUSH="$push"; fi
+  ac_load_repo_env "$repo"
+  if [ -n "$plan" ]; then
+    case "$plan" in /*) [ -f "$plan" ] || die "plan not found: $plan" ;; *) [ -f "$repo/$plan" ] || die "plan not found: $repo/$plan" ;; esac
+  fi
+  if [ -z "$goal" ] && [ -z "$plan" ]; then
+    if [ -f "$repo/docs/PLAN.md" ]; then die "please provide --plan docs/PLAN.md or --goal \"...\"."; fi
+    die "please provide --goal \"...\" or --plan <file> (no docs/PLAN.md yet? create one with: pawl init $repo_arg)."
+  fi
+  local s sd
+  s="$(session_of "${name:-$(basename "$repo")}")"
+  sd="$AC_STATE_ROOT/$s"
+  if tmux has-session -t "$s" 2>/dev/null; then die "session $s is already running. Use 'pawl attach $s' or 'pawl stop $s'."; fi
+  mkdir -p "$sd"
+  # Freeze <repo>/.pawl.env for this run (the hook reads this copy, not the live file)
+  local repofile; repofile="$(ac_repo_settings_file "$repo")"
+  if [ -f "$repofile" ]; then cp "$repofile" "$sd/repo-env.start"; else : > "$sd/repo-env.start"; fi
+  # Claude only gets write access to notes/ (assumptions.md), not to the hook's state files
+  mkdir -p "$sd/notes"
+  rm -f "$sd"/hook-blocks "$sd"/review-blocks "$sd"/last-ok-fp "$sd"/last-review-fp "$sd"/last-review-result \
+        "$sd"/last-push-fp "$sd"/last-notified-fp "$sd"/watchdog.pid \
+        "$sd"/stop-requested "$sd"/stop-commit-blocks "$sd"/stop-notified "$sd"/last-review-reviewer "$sd"/settings.env
+  printf '%s\n' "$repo" > "$sd/repo"
+  # Run-level settings from the command line; "pawl set" / the dashboard change them during the run
+  if [ -n "${AC_REVIEWER:-}" ]; then ac_set_env_value "$sd/settings.env" REVIEWER "$AC_REVIEWER"; fi
+  if [ -n "${AC_AUTO_PUSH:-}" ]; then ac_set_env_value "$sd/settings.env" AUTO_PUSH "$AC_AUTO_PUSH"; fi
+  # Session base: checks and reviews cover everything since this commit ("root" = no commits yet)
+  git -C "$repo" rev-parse --verify -q HEAD > "$sd/base-sha" 2>/dev/null || echo root > "$sd/base-sha"
+
+  local goal_text="$goal"
+  if [ -z "$goal_text" ]; then
+    goal_text="Fully implement the plan in $plan. It is only done when every item has been completed and the automatic checks (verify.sh) pass."
+  elif [ -n "$plan" ]; then
+    goal_text="$goal_text (plan: $plan)"
+  fi
+  printf '/goal %s\n' "$goal_text" > "$sd/prompt.txt"
+
+  local push_rule="Do not push yourself."
+  if [ "$AUTO_PUSH" = "1" ]; then push_rule="Do not push yourself: after passing checks, verify.sh pushes (without --force) and waits for CI."; fi
+  cat > "$sd/rules.md" <<EOF
+# Rules for this autonomous run (pawl)
+- Work autonomously. Do not ask the human questions: decide based on the project rules (CLAUDE.md, README, docs/).
+- Log every assumption/decision in $sd/notes/assumptions.md (date, question, decision, reasoning).
+- Do not edit .pawl.env or anything under $AC_HOME to change how your work is checked; those settings are fixed for this run.
+- After each major step, the project checks run automatically when you stop. If they fail, fix the cause.
+- Commit your work yourself on the current branch: one commit per finished step or milestone, once it works and its tests pass, with a clear message saying what changed. Do not leave finished work uncommitted. Do not switch or create branches unless the plan says so, and do not rewrite history (no amend of earlier commits, rebase or reset --hard).
+- Never commit secrets, credentials, private keys or .env files, and never commit data files the project marks as private. Never use "git push --force". $push_rule
+- Never print tokens, passwords or private data in output, logs or commit messages.
+EOF
+
+  # Session launch script (variables safely quoted)
+  {
+    echo '#!/bin/bash'
+    printf 'cd %q || exit 1\n' "$repo"
+    printf 'export AC_HOME=%q AC_SESSION=%q AC_REPO=%q AC_STATE_DIR=%q AC_NOTES_DIR=%q\n' "$AC_HOME" "$s" "$repo" "$sd" "$sd/notes"
+    if [ -n "${AC_REVIEWER:-}" ]; then printf 'export AC_REVIEWER=%q\n' "$AC_REVIEWER"; fi
+    if [ -n "${AC_AUTO_PUSH:-}" ]; then printf 'export AC_AUTO_PUSH=%q\n' "$AC_AUTO_PUSH"; fi
+    printf 'PERM=%q\n' "$PERMISSION_MODE"
+    cat <<'EOF'
+# Keep the machine awake: caffeinate (macOS), systemd-inhibit (Linux, if logind is reachable), else nothing.
+KEEP_AWAKE=()
+if command -v caffeinate >/dev/null 2>&1; then
+  KEEP_AWAKE=(caffeinate -i)
+elif command -v systemd-inhibit >/dev/null 2>&1 && systemd-inhibit --what=idle:sleep --who=pawl --why=check true >/dev/null 2>&1; then
+  KEEP_AWAKE=(systemd-inhibit --what=idle:sleep --who=pawl "--why=autonomous Claude Code run")
+else
+  echo "Note: neither caffeinate nor systemd-inhibit available - the machine may go to sleep during the run."
+fi
+"${KEEP_AWAKE[@]}" claude --settings "$AC_HOME/hook-settings.json" --permission-mode "$PERM" \
+  --add-dir "$AC_NOTES_DIR" \
+  --append-system-prompt "$(cat "$AC_STATE_DIR/rules.md")" \
+  "$(cat "$AC_STATE_DIR/prompt.txt")"
+rc=$?
+echo "claude exited (exit $rc). This window closes in 30 s."
+sleep 30
+EOF
+  } > "$sd/launch.sh"
+  chmod 700 "$sd/launch.sh"
+
+  tmux new-session -d -s "$s" -x 200 -y 50 -c "$repo" "$(printf 'bash %q' "$sd/launch.sh")"
+  nohup bash "$HERE/watchdog.sh" "$s" "$sd" "$repo" >> "$sd/watchdog.out" 2>&1 &
+  echo $! > "$sd/watchdog.pid"
+  disown 2>/dev/null || true
+
+  # Claude Code asks once per folder whether to trust it. Until someone answers, the run waits.
+  local root
+  root="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || echo "$repo")"
+  claude_trusted "$root" || handle_trust "$s" "$sd" "$root" "$trust"
+
+  bash "$HERE/notify.sh" "pawl started" "$s: $(basename "$repo")" || true
+  echo "Started: $s  (repo: $repo)"
+  echo "  Goal:      /goal $goal_text"
+  echo "  Reviewer:  $(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")   Auto-push: $(push_state "$AUTO_PUSH" "$repo")   Mode: $PERMISSION_MODE"
+  echo "  Watch:     pawl ui $s      (or: pawl attach $s, detach: Ctrl+B, then D)"
+  echo "  Stop:      pawl stop $s"
+}
+
+# push_state <AUTO_PUSH> <repo>: "on", "off", or "on, but ..." when verify.sh would not push anything
+push_state() {
+  [ "${1:-0}" = "1" ] || { echo off; return; }
+  local repo="$2" b
+  if [ -z "$repo" ] || ! git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo on; return; fi
+  b="$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)"
+  if ! git -C "$repo" rev-parse --abbrev-ref '@{upstream}' >/dev/null 2>&1 && ! git -C "$repo" remote get-url origin >/dev/null 2>&1; then
+    echo "on, but no remote: nothing is pushed (add one: git remote add origin <url>)"
+  else
+    case "$b" in
+      main|master|HEAD) echo "on, but never pushes branch $b (use a feature branch)" ;;
+      *) echo on ;;
+    esac
+  fi
+}
+
+# claude_trusted <dir>: true if Claude Code has saved workspace trust for <dir> (read-only look at
+# ~/.claude.json, or $CLAUDE_CONFIG_DIR/.claude.json). Claude Code keys the trust on the git repo root.
+claude_trusted() {
+  local cfg="$HOME/.claude.json"
+  [ -z "${CLAUDE_CONFIG_DIR:-}" ] || cfg="$CLAUDE_CONFIG_DIR/.claude.json"
+  [ -f "$cfg" ] || return 1
+  perl -MJSON::PP -e 'local $/; open(my $f, "<", $ARGV[0]) or exit 1; my $j = eval { decode_json(<$f>) } or exit 1;
+    my $p = ref $j->{projects} eq "HASH" ? $j->{projects}{$ARGV[1]} : undef;
+    exit(($p && ref $p eq "HASH" && $p->{hasTrustDialogAccepted}) ? 0 : 1)' "$cfg" "$1" 2>/dev/null
+}
+
+# handle_trust <session> <state-dir> <root> <trust-flag>: Claude Code shows its "Do you trust the files in this
+# folder?" dialog in a folder it has not seen. pawl never accepts it silently: it is accepted only with
+# --trust, or after you say yes here in the terminal. Otherwise the run waits and you are told how to answer.
+handle_trust() {
+  local s="$1" sd="$2" root="$3" flag="$4" pane ans=""
+  for _ in $(seq 1 "${AC_TRUST_WAIT:-15}"); do
+    pane="$(tmux capture-pane -p -t "$s" 2>/dev/null || true)"
+    if printf '%s' "$pane" | grep -Eiq 'Do you trust|trust (the files in )?this folder'; then break; fi
+    pane=""
+    sleep 1
+  done
+  [ -n "$pane" ] || return 0
+  if [ "$flag" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+    echo "Claude Code asks whether to trust $root (first run in this folder):"
+    printf '%s\n' "$pane" | grep -v '^[[:space:]]*$' | tail -n 20 | sed 's/^/  | /'
+    printf 'Trust this folder in Claude Code and start the run? [y/N] '
+    IFS= read -r ans || ans=""
+    case "$ans" in y|Y|yes|YES) flag=1 ;; esac
+  fi
+  if [ "$flag" -eq 1 ]; then
+    tmux send-keys -t "$s" Enter
+    printf '%s %s\n' "$(ac_now)" "Workspace trust for $root accepted at start" >> "$sd/watchdog.log"
+    echo "Trusted $root in Claude Code (Claude Code remembers this for the folder)."
+  else
+    printf '%s %s\n' "$(ac_now)" "Waiting for the workspace trust question in Claude" >> "$sd/watchdog.log"
+    echo "Note: Claude Code asks whether to trust $root, and the run waits until it is answered."
+    echo "      Answer it in the dashboard (Enter on an empty line accepts) or with: pawl attach $s"
+    echo "      Next time: pawl start ... --trust accepts it for you."
+  fi
+}
+
+cmd_attach() {
+  need tmux "brew install tmux"
+  local s; s="$(pick_session "${1:-}")"
+  # "pawl ui" may have fitted the window to its panel; let tmux size it for this terminal again
+  tmux set-option -w -u -t "$s" window-size 2>/dev/null || true
+  exec tmux attach -t "$s"
+}
+
+cmd_ui() {
+  need node "The dashboard needs Node.js 20 or newer (https://nodejs.org or: brew install node)."
+  local major
+  major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+  [ "$major" -ge 20 ] 2>/dev/null || die "the dashboard needs Node.js 20 or newer (found $(node --version 2>/dev/null))."
+  [ -f "$HERE/tui/dist/pawl-ui.mjs" ] || die "tui/dist/pawl-ui.mjs is missing. Run install.sh again or 'git pull' in your pawl clone."
+  AC_HOME="$AC_HOME" AC_LIB="$HERE/lib.sh" AC_CLI="$HERE/pawl" exec node "$HERE/tui/dist/pawl-ui.mjs" "$@"
+}
+
+session_repo() { # <session>: the repo of a run
+  local r
+  r="$(cat "$AC_STATE_ROOT/$1/repo" 2>/dev/null || true)"
+  [ -n "$r" ] || r="$(tmux display-message -p -t "$1" '#{session_path}' 2>/dev/null || true)"
+  printf '%s\n' "$r"
+}
+
+# effective_settings <session|""> <repo|"">: prints REVIEWER and AUTO_PUSH as the hook of that run sees them
+# (config.env < repo settings < run settings). Without a session: what a new run in <repo> would get.
+effective_settings() {
+  ( unset AC_REVIEWER AC_AUTO_PUSH
+    ac_load_config
+    if [ -n "$2" ] && [ -d "$2" ]; then ac_load_repo_env "$2" "$1"; else ac_apply_session_settings "$1"; fi
+    printf '%s\n%s\n' "$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")" "$AUTO_PUSH" )
+}
+
+cmd_status() {
+  echo "Defaults: reviewer=$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")  auto-push=$(onoff "$AUTO_PUSH")  mode=$PERMISSION_MODE  ntfy=$([ -n "$NTFY_TOPIC" ] && echo on || echo off)"
+  if ! command -v tmux >/dev/null 2>&1; then echo "tmux is missing (brew install tmux)."; return 0; fi
+  local s sd repo eff
+  local any=0
+  for s in $(list_sessions); do
+    any=1; sd="$AC_STATE_ROOT/$s"
+    repo="$(session_repo "$s")"
+    eff="$(effective_settings "$s" "$repo")"
+    echo "- $s  ($repo)"
+    [ -s "$sd/prompt.txt" ] && echo "    Goal: $(sed '1s|^/goal ||' "$sd/prompt.txt" | tr '\n' ' ' | sed 's/ *$//')"
+    echo "    Reviewer: $(printf '%s\n' "$eff" | sed -n 1p)   Auto-push: $(push_state "$(printf '%s\n' "$eff" | sed -n 2p)" "$repo")"
+    if watchdog_pid_alive "$sd"; then echo "    Watchdog: running"; else echo "    Watchdog: OFF"; fi
+    if [ -f "$sd/last-verify.log" ]; then echo "    Last check: $(grep -E '^RESULT' "$sd/last-verify.log" | tail -n 1) ($(date -r "$sd/last-verify.log" '+%Y-%m-%d %H:%M'))"; else echo "    Last check: none yet"; fi
+    echo "    Hook blocks: $(cat "$sd/hook-blocks" 2>/dev/null || echo 0)/$MAX_HOOK_BLOCKS"
+    [ -f "$sd/stop-requested" ] && echo "    Stop after milestone: requested $(cat "$sd/stop-requested")"
+    [ -f "$sd/notes/assumptions.md" ] && echo "    Assumptions log: $sd/notes/assumptions.md"
+  done
+  [ "$any" -eq 1 ] || echo "No pawl run is active. Start one with: pawl start --plan docs/PLAN.md"
+}
+
+cmd_set() {
+  local key="" scope="" target="" runonly=0 vals=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --session|--repo)
+        [ $# -ge 2 ] || die "$1 requires a value (see: pawl help set)"
+        [ -z "$scope" ] || die "use only one of --session, --repo, --global"
+        scope="${1#--}"; target="$2"; shift 2; continue ;;
+      --global) [ -z "$scope" ] || die "use only one of --session, --repo, --global"; scope=global ;;
+      --run-only) runonly=1 ;;
+      -h|--help) help_for set; return 0 ;;
+      -*) die "unknown option: $1 (see: pawl help set)" ;;
+      *) if [ -z "$key" ]; then key="$1"; else vals="$vals $1"; fi ;;
+    esac
+    shift
+  done
+  vals="${vals# }"
+  case "$key" in
+    reviewer|reviewers) key=REVIEWER ;;
+    auto-push|autopush|push) key=AUTO_PUSH ;;
+    '') help_for set; exit 1 ;;
+    *) die "unknown setting: $key (reviewer, auto-push)" ;;
+  esac
+  [ -n "$vals" ] || die "missing value (see: pawl help set)"
+
+  # Where to save it
+  local s="" repo="" n running
+  if [ -z "$scope" ]; then
+    running="$(list_sessions)"
+    n="$(printf '%s' "$running" | grep -c . || true)"
+    if [ "$n" -eq 1 ]; then scope=session; target="$running"
+    elif [ "$n" -gt 1 ]; then die "several runs are active ($(printf '%s' "$running" | tr '\n' ' ')): add --session NAME, or --global for the default."
+    else scope=global; fi
+  fi
+  case "$scope" in
+    session)
+      s="$(session_of "$target")"
+      [ -d "$AC_STATE_ROOT/$s" ] || tmux has-session -t "$s" 2>/dev/null || die "no run named $s (see: pawl status)."
+      repo="$(session_repo "$s")" ;;
+    repo)
+      if [ -d "$target" ]; then repo="$(cd "$target" && pwd -P)"; else repo="$target"; fi ;;
+    global) [ "$runonly" -eq 0 ] || die "--run-only only goes with a run (--session)." ;;
+  esac
+  [ "$scope" = session ] || [ "$runonly" -eq 0 ] || die "--run-only only goes with a run (--session)."
+
+  # The current value in that scope (for "reviewer 2 codex")
+  local cur value
+  case "$scope" in
+    session) cur="$(effective_settings "$s" "$repo" | sed -n 1p)" ;;
+    repo) cur="$(effective_settings "" "$repo" | sed -n 1p)"
+          [ -d "$repo" ] || cur="$( (unset AC_REVIEWER; ac_load_config; ac_read_env_file "$AC_HOME/repos/$(basename "$repo").env" REVIEWER; echo "$REVIEWER") )" ;;
+    global) cur="$( (unset AC_REVIEWER; ac_load_config; echo "$REVIEWER") )" ;;
+  esac
+  if [ "$key" = REVIEWER ]; then
+    set -- $vals
+    if [ $# -eq 2 ] && case "$1" in *[!0-9]*) false ;; *) true ;; esac; then
+      value="$(ac_reviewer_set_slot "$cur" "$1" "$2")" || die "invalid reviewer: $2 (agy, codex or none)"
+    elif [ $# -ge 1 ]; then
+      value="$(ac_reviewer_canon "$vals")" || die "invalid reviewer: $vals (agy, codex, both, none or a list such as agy,codex)"
+    fi
+  else
+    value="$(ac_bool "$vals")" || die "auto-push: use on or off"
+  fi
+
+  local label shown repofile
+  if [ "$key" = REVIEWER ]; then label="Reviewer"; shown="$value"; else label="Auto-push"; shown="$(onoff "$value")"; fi
+  case "$scope" in
+    global)
+      [ -f "$AC_HOME/config.env" ] || { mkdir -p "$AC_HOME"; : > "$AC_HOME/config.env"; chmod 600 "$AC_HOME/config.env"; }
+      ac_set_env_value "$AC_HOME/config.env" "$key" "$value"
+      echo "$label: $shown (default for new runs, saved in $AC_HOME/config.env)" ;;
+    repo)
+      repofile="$(ac_repo_env_file "$repo")"
+      ac_set_env_value "$repofile" "$key" "$value"
+      echo "$label: $shown for $(basename "$repo") (saved in $repofile)" ;;
+    session)
+      ac_set_env_value "$AC_STATE_ROOT/$s/settings.env" "$key" "$value"
+      printf '%s %s\n' "$(ac_now)" "Setting changed: $label $shown" >> "$AC_STATE_ROOT/$s/watchdog.log"
+      echo "$label: $shown for $s (applies from its next check on)"
+      if [ "$runonly" -eq 0 ] && [ -n "$repo" ]; then
+        repofile="$(ac_repo_env_file "$repo")"
+        ac_set_env_value "$repofile" "$key" "$value"
+        echo "  also saved as the default for $(basename "$repo") ($repofile)"
+      fi ;;
+  esac
+}
+
+cmd_config() {
+  local f
+  echo "Global defaults: $AC_HOME/config.env$([ -f "$AC_HOME/config.env" ] || echo ' (missing, run install.sh)')"
+  echo "  reviewer=$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")  auto-push=$(onoff "$AUTO_PUSH")  mode=$PERMISSION_MODE  ntfy=$([ -n "$NTFY_TOPIC" ] && echo on || echo off)"
+  echo "  watchdog every ${WATCHDOG_INTERVAL}s, stall after ${STALL_MINUTES} min, max ${MAX_HOOK_BLOCKS} check / ${MAX_REVIEW_BLOCKS} review blocks, reviewer timeout ${REVIEW_TIMEOUT}s"
+  echo "Per-repo defaults: $AC_HOME/repos/<folder>.env (and <repo>/.pawl.env)"
+  for f in "$AC_HOME"/repos/*.env; do
+    [ -f "$f" ] || continue
+    echo "  $(basename "$f" .env): $(grep -E '^[A-Z_]+=' "$f" | grep -Ev '^(VERIFY_CMD|ALLOW_REGEX|FORBIDDEN_REGEX)=' | tr '\n' ' ')$(grep -qE '^(VERIFY_CMD|ALLOW_REGEX|FORBIDDEN_REGEX)=' "$f" && echo '+ check rules')"
+  done
+  echo "Change with: pawl set reviewer agy,codex | set auto-push on  [--global | --repo DIR | --session NAME]"
+}
+
+cmd_send() {
+  need tmux "brew install tmux"
+  local s
+  case "${1:-}" in
+    '') die "nothing to send (see: pawl help send)" ;;
+    -h|--help) help_for send; return 0 ;;
+  esac
+  # The first word is a run name only if such a run exists; otherwise everything is the message
+  if [ $# -ge 2 ] && tmux has-session -t "$(session_of "$1")" 2>/dev/null; then s="$(session_of "$1")"; shift
+  else s="$(pick_session "")"; fi
+  tmux has-session -t "$s" 2>/dev/null || die "run $s is not active."
+  local text="$*"
+  tmux send-keys -t "$s" -l "$text"
+  sleep 0.5
+  tmux send-keys -t "$s" Enter
+  echo "Sent to $s."
+}
+
+proc_tree() { # <pid>: prints the pid and all its descendants
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null); do proc_tree "$c"; done
+  echo "$1"
+}
+
+STOP_MSG="pawl: a stop was requested. Finish the milestone you are working on now (complete it, check it off in the plan, keep the checks green) and commit it. Do not start the next milestone. Then stop: the run ends automatically once the checks and the review pass."
+
+cmd_stop() {
+  need tmux "brew install tmux"
+  local s sd wd p pids="" left="" n=0 name="" after=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --after-milestone) after=1 ;;
+      -h|--help) help_for stop; return 0 ;;
+      -*) die "unknown option: $1 (see: pawl help stop)" ;;
+      *) [ -z "$name" ] || die "unexpected argument: $1"; name="$1" ;;
+    esac
+    shift
+  done
+  s="$(pick_session "$name")"; sd="$AC_STATE_ROOT/$s"
+  if [ "$after" -eq 1 ]; then
+    tmux has-session -t "$s" 2>/dev/null || die "session $s is not running."
+    mkdir -p "$sd"
+    ac_now > "$sd/stop-requested"
+    rm -f "$sd/stop-commit-blocks" "$sd/stop-notified"
+    tmux send-keys -t "$s" -l "$STOP_MSG"
+    sleep 1
+    tmux send-keys -t "$s" Enter
+    printf '%s %s\n' "$(ac_now)" "Stop after the current milestone requested" >> "$sd/watchdog.log"
+    echo "Stop requested for $s: Claude finishes the current milestone and commits it."
+    echo "The run ends by itself once the checks and the review pass (you get a notification)."
+    echo "To stop right away instead: pawl stop $s"
+    return 0
+  fi
+  # Watchdog first (and its sleep), so it does not report the session end itself
+  if watchdog_pid_alive "$sd"; then
+    wd="$(cat "$sd/watchdog.pid")"
+    pkill -TERM -P "$wd" 2>/dev/null || true
+    kill "$wd" 2>/dev/null || true
+  fi
+  if ! tmux has-session -t "$s" 2>/dev/null; then echo "Session $s was not running."; return 0; fi
+  # Remember every process of the session (Claude, caffeinate, and a running Stop hook with verify.sh,
+  # agy/codex or a push) before killing it: hook processes can outlive the tmux session otherwise.
+  for p in $(tmux list-panes -s -t "$s" -F '#{pane_pid}' 2>/dev/null); do pids="$pids $(proc_tree "$p")"; done
+  tmux kill-session -t "$s" 2>/dev/null || true
+  sleep 1
+  for p in $pids; do if kill -0 "$p" 2>/dev/null; then left="$left $p"; n=$((n + 1)); fi; done
+  if [ -n "$left" ]; then
+    # shellcheck disable=SC2086
+    kill -TERM $left 2>/dev/null || true
+    sleep 2
+    for p in $left; do if kill -0 "$p" 2>/dev/null; then kill -KILL "$p" 2>/dev/null || true; fi; done
+  fi
+  mkdir -p "$sd"
+  rm -f "$sd/stop-requested"
+  printf '%s %s\n' "$(ac_now)" "Stopped via pawl stop${AC_STOP_REASON:+ ($AC_STOP_REASON)} ($n leftover processes ended)" >> "$sd/watchdog.log"
+  [ "${AC_STOP_QUIET:-0}" = "1" ] || bash "$HERE/notify.sh" "pawl: $s" "Stopped (pawl stop)." || true
+  echo "Session $s stopped.$([ "$n" -gt 0 ] && echo " Also ended $n leftover processes (e.g. a running check or reviewer).")"
+}
+
+cmd_doctor() {
+  local t
+  for t in tmux claude git gh uv agy codex perl curl; do
+    if command -v "$t" >/dev/null 2>&1; then echo "OK       $t"; else echo "missing  $t"; fi
+  done
+  if command -v shasum >/dev/null 2>&1; then echo "OK       shasum"
+  elif command -v sha1sum >/dev/null 2>&1; then echo "OK       sha1sum (instead of shasum)"
+  else echo "missing  shasum/sha1sum"; fi
+  if command -v caffeinate >/dev/null 2>&1; then echo "OK       caffeinate"
+  elif command -v systemd-inhibit >/dev/null 2>&1; then echo "OK       systemd-inhibit (instead of caffeinate)"
+  else echo "optional caffeinate/systemd-inhibit missing (the machine may sleep during a run)"; fi
+  if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 20 ] 2>/dev/null; then
+    echo "OK       node $(node --version) (for pawl ui)"
+  else echo "optional node 20+ missing (only needed for pawl ui)"; fi
+  if command -v osascript >/dev/null 2>&1; then echo "OK       osascript"
+  else echo "optional osascript missing (no desktop notifications; ntfy still works)"; fi
+  if command -v codex >/dev/null 2>&1; then
+    if codex login status >/dev/null 2>&1; then echo "OK       codex logged in"; else echo "missing  codex login (run 'codex login' once)"; fi
+  fi
+  if command -v gh >/dev/null 2>&1; then
+    if gh auth status >/dev/null 2>&1; then echo "OK       gh logged in"; else echo "missing  gh login (only needed for AUTO_PUSH/CI)"; fi
+  fi
+  [ -f "$AC_HOME/hook-settings.json" ] && echo "OK       hook-settings.json" || echo "missing  hook-settings.json (run install.sh)"
+}
+
+# ---------------------------------------------------------------------------
+# init: prepare a new project (folder, Git repo, .gitignore, docs/PLAN.md)
+# ---------------------------------------------------------------------------
+init_usage_error() { echo "Error: $*" >&2; echo "Usage: pawl init <dir> [\"short idea\"] [--template] [--no-commit] [--force]" >&2; exit 1; }
+
+write_plan_template() { # <file> <idea> <project name>
+  local file="$1" idea="$2" name="$3"
+  [ -n "$idea" ] || idea="TODO: describe in 1-2 sentences what this project should do and for whom."
+  cat > "$file" <<EOF
+# Project Plan: $name
+
+## Instructions for autonomous execution
+
+Work through milestones in order, check off completed items in \`docs/PLAN.md\`, keep all verification checks green, and log assumptions instead of stalling.
+
+## Overview & Goals
+
+$idea
+
+- TODO: main goal
+- TODO: who uses it and how
+
+## Tech Stack & Project Structure
+
+- TODO: language, frameworks, package manager
+- TODO: folder layout
+
+## Milestones
+
+- [ ] M1: Project setup
+  - Acceptance: project skeleton exists and the verification commands run.
+- [ ] M2: Core functionality
+  - Acceptance: TODO
+- [ ] M3: User interface / CLI and output
+  - Acceptance: TODO
+- [ ] M4: Tests, edge cases and documentation
+  - Acceptance: all verification commands pass and the README explains how to run the project.
+
+## Verification Commands
+
+\`\`\`bash
+# TODO: adjust to the chosen stack, for example:
+# uv run ruff check . && uv run mypy . && uv run pytest
+# npm test
+# cargo test
+\`\`\`
+
+## Out of Scope
+
+- TODO
+EOF
+}
+
+cmd_init() {
+  local dir_arg="" idea="" template=0 nocommit=0 force=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --template) template=1 ;;
+      --no-commit) nocommit=1 ;;
+      --force) force=1 ;;
+      -h|--help) help_for init; return 0 ;;
+      --*) init_usage_error "unknown option: $1" ;;
+      *)
+        if [ -z "$dir_arg" ]; then dir_arg="$1"
+        elif [ -z "$idea" ]; then idea="$1"
+        else init_usage_error "unexpected argument: $1"; fi ;;
+    esac
+    shift
+  done
+  [ -n "$dir_arg" ] || init_usage_error "please provide a project directory."
+  need git "Install Git."
+
+  mkdir -p "$dir_arg/docs" || die "cannot create $dir_arg/docs"
+  local dir plan
+  dir="$(cd "$dir_arg" && pwd -P)" || die "directory not found: $dir_arg"
+  plan="$dir/docs/PLAN.md"
+
+  if [ -e "$plan" ] && [ "$force" -eq 0 ]; then
+    die "$plan already exists. Nothing was changed. Use --force to overwrite it."
+  fi
+
+  if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "Git repo:   $dir (existing)"
+  else
+    git -C "$dir" init -q -b main || die "git init failed in $dir"
+    echo "Git repo:   $dir (initialized, branch main)"
+  fi
+
+  if [ -e "$dir/.gitignore" ]; then
+    echo ".gitignore: kept existing file"
+  else
+    cat > "$dir/.gitignore" <<'EOF'
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+
+# OS files
+.DS_Store
+
+# Python
+__pycache__/
+.venv/
+
+# Node
+node_modules/
+
+# Build output
+target/
+
+# Logs
+*.log
+EOF
+    echo ".gitignore: created"
+  fi
+
+  if [ "$template" -eq 1 ]; then
+    write_plan_template "$plan" "$idea" "$(basename "$dir")"
+    echo "Plan:       docs/PLAN.md (template written, fill in the TODOs)"
+  else
+    if [ -z "$idea" ]; then
+      if [ -t 0 ]; then
+        printf 'What do you want to build? (1-2 sentences): '
+        IFS= read -r idea || idea=""
+      else
+        die "no idea given and no terminal to ask. Pass a short idea or use --template."
+      fi
+    fi
+    need claude "Install Claude Code: https://code.claude.com (or use --template for an offline plan)"
+    local sys prompt rc=0
+    sys="You are a planning assistant for a new software project. This is a planning session only: do not implement anything, do not create application code, and do not commit. Write everything in English."
+    prompt="I want to plan a new project in this folder. My idea: ${idea:-(not given yet, please ask me)}
+
+Please follow these steps:
+1. First ask me 3-5 concrete, concise questions, for example about the target users and workflow, the preferred tech stack, must-haves versus things that are deliberately out of scope, UI versus CLI, and the desired checks/tests. Ask them together in one message.
+2. Wait for my answers. Ask a short follow-up only if something important is still unclear.
+3. Then write a clean, directly actionable docs/PLAN.md with these sections:
+   - At the top, the autonomous execution instructions: \"Work through milestones in order, check off completed items in \`docs/PLAN.md\`, keep all verification checks green, and log assumptions instead of stalling.\"
+   - Overview & Goals
+   - Tech Stack & Project Structure
+   - Checkable milestones (\`- [ ] M1: ...\`, M2, M3, M4) with concrete acceptance criteria
+   - Verification Commands (linter, typecheck, tests)
+   - Out of Scope
+   Only create or modify docs/PLAN.md.
+4. Show me a short summary and ask me to approve docs/PLAN.md. Adjust it if I want changes. Once I approve, tell me that I can leave Claude with /exit."
+    echo "Starting an interactive planning session with Claude Code in $dir ..."
+    ( cd "$dir" && claude --append-system-prompt "$sys" "$prompt" ) || rc=$?
+    [ "$rc" -eq 0 ] || echo "Note: Claude Code exited with status $rc."
+  fi
+
+  if [ ! -f "$plan" ]; then
+    echo "docs/PLAN.md was not created. Run 'pawl init $dir_arg' again, or use --template." >&2
+    return 1
+  fi
+
+  if [ "$nocommit" -eq 0 ]; then
+    if [ -f "$dir/.gitignore" ] && ! git -C "$dir" ls-files --error-unmatch -- .gitignore >/dev/null 2>&1; then
+      git -C "$dir" add -- .gitignore
+    fi
+    git -C "$dir" add -- docs/PLAN.md
+    if git -C "$dir" diff --cached --quiet -- .gitignore docs/PLAN.md; then
+      echo "Commit:     nothing new to commit"
+    elif git -C "$dir" commit -q -m "Add initial project plan" -- .gitignore docs/PLAN.md; then
+      echo "Commit:     $(git -C "$dir" log -1 --format='%h %s')"
+    else
+      echo "Warning: commit failed (is your Git user.name/user.email configured?). The files are staged." >&2
+    fi
+  else
+    echo "Commit:     skipped (--no-commit)"
+  fi
+
+  echo
+  echo "Done. Start the autonomous run with:"
+  echo "  pawl start $(printf '%q' "$dir_arg") --plan docs/PLAN.md --reviewer both"
+}
+
+if [ $# -eq 0 ]; then
+  # Like "claude": without a command, open the dashboard in a terminal (help everywhere else)
+  if [ -t 0 ] && [ -t 1 ] && command -v node >/dev/null 2>&1 \
+     && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 20 ] 2>/dev/null \
+     && [ -f "$HERE/tui/dist/pawl-ui.mjs" ]; then
+    cmd_ui
+  fi
+  usage; exit 0
+fi
+case "$1" in
+  init) shift; cmd_init "$@" ;;
+  start) shift; cmd_start "$@" ;;
+  attach) shift; [ "${1:-}" != "--help" ] || { usage; exit 0; }; cmd_attach "$@" ;;
+  ui) shift; cmd_ui "$@" ;;
+  status) cmd_status ;;
+  stop) shift; cmd_stop "$@" ;;
+  send) shift; cmd_send "$@" ;;
+  set) shift; cmd_set "$@" ;;
+  config|settings) cmd_config ;;
+  test-notify) bash "$HERE/notify.sh" "pawl test" "If you can read this, notifications work." && echo "Test notification sent (desktop$([ -n "$NTFY_TOPIC" ] && echo ' + ntfy'))." ;;
+  ntfy-topic)
+    if [ -n "$NTFY_TOPIC" ]; then echo "Subscribe to this topic in the ntfy app: $NTFY_TOPIC  (server ntfy.sh)"; else echo "No NTFY_TOPIC set in $AC_HOME/config.env."; fi ;;
+  doctor) cmd_doctor ;;
+  version|-v|--version) echo "pawl $AC_VERSION" ;;
+  help|-h|--help) if [ -n "${2:-}" ]; then help_for "$2"; else usage; fi ;;
+  *) echo "Unknown command: $1" >&2; echo "Run 'pawl help' for the list of commands." >&2; exit 1 ;;
+esac

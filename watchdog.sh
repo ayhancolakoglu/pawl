@@ -1,7 +1,7 @@
 #!/bin/bash
 # watchdog.sh <tmux-session> <state-dir> [repo]
 # Runs in the background as long as the tmux session exists (a run does not end by itself: after the goal
-# is reached Claude waits at its prompt until "auto-claude stop" or /exit):
+# is reached Claude waits at its prompt until "pawl stop" or /exit):
 #  - "Automatic continue stopped" -> sends a continuation prompt (resets Claude's counter of 3)
 #  - screen unchanged for >= STALL_MINUTES, or an open prompt -> notification via notify.sh
 #    (if the checks passed for the current repo state, the notification says the run looks finished)
@@ -32,7 +32,7 @@ while tmux has-session -t "$SESS" 2>/dev/null; do
   idle=$((now - same_since))
 
   # 1) Automatic continuation stopped -> send a continuation prompt
-  #    (not after "auto-claude stop --after-milestone": then Claude should stop after this milestone)
+  #    (not after "pawl stop --after-milestone": then Claude should stop after this milestone)
   if [ ! -f "$SDIR/stop-requested" ] && printf '%s' "$pane" | grep -Eiq 'Automatic continue stopped|automatic continue.*(stopped|paused)'; then
     if [ $((now - last_cont)) -ge "$COOLDOWN" ]; then
       tmux send-keys -t "$SESS" -l "$CONTINUE_PROMPT"
@@ -40,7 +40,7 @@ while tmux has-session -t "$SESS" 2>/dev/null; do
       tmux send-keys -t "$SESS" Enter
       last_cont="$now"
       wlog "Continuation prompt sent"
-      notify "auto-claude: $SESS" "Automatic continuation had stopped - continuation prompt sent."
+      notify "pawl: $SESS" "Automatic continuation had stopped - continuation prompt sent."
     fi
   fi
 
@@ -49,7 +49,7 @@ while tmux has-session -t "$SESS" 2>/dev/null; do
      && printf '%s' "$pane" | tail -n 15 | grep -Eiq 'Do you want to|Do you trust|\(y/n\)|\[Y/n\]|Enter to confirm|Esc to cancel'; then
     q_sent=1
     wlog "Open prompt detected"
-    notify "auto-claude: $SESS" "Claude is probably waiting for input/approval. Please take a look: auto-claude attach"
+    notify "pawl: $SESS" "Claude is probably waiting for input/approval. Please take a look: pawl attach"
   fi
 
   # 3) Long inactivity
@@ -62,15 +62,15 @@ while tmux has-session -t "$SESS" 2>/dev/null; do
       if [ "$fp" = "$(cat "$SDIR/last-review-fp" 2>/dev/null || true)" ]; then
         rnote=" Review: $(cat "$SDIR/last-review-result" 2>/dev/null || echo unknown)."
       fi
-      msg="Looks finished: checks passed and no change for $((idle / 60)) min.$rnote Stop it with: auto-claude stop $SESS"
+      msg="Looks finished: checks passed and no change for $((idle / 60)) min.$rnote Stop it with: pawl stop $SESS"
     else
       msg="No screen change for $((idle / 60)) min. Is Claude stuck?"
     fi
     wlog "$msg"
-    notify "auto-claude: $SESS" "$msg"
+    notify "pawl: $SESS" "$msg"
   fi
   sleep "$WATCHDOG_INTERVAL"
 done
 wlog "tmux session ended - watchdog exiting"
-notify "auto-claude: $SESS" "Session ended."
+notify "pawl: $SESS" "Session ended."
 exit 0

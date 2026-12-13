@@ -2,7 +2,7 @@
 # review.sh <repo> [session]
 # Optional, read-only second reviewer(s) on the Git diff. REVIEWER: none | agy | codex | a list such as
 # "agy,codex" or "codex,agy" (run in this order) | both (= agy,codex).
-# Result: ~/.auto-claude/state/<session>/review.md.
+# Result: ~/.pawl/state/<session>/review.md.
 # Exit 0 = ok (or REVIEWER=none / nothing to review), 2 = a reviewer reports issues,
 # 3 = no usable review: a reviewer failed (timeout, error, empty answer, no VERDICT line), or none was available.
 # A reviewer that is not installed/logged in is only tolerated with several reviewers if another one gave a verdict.
@@ -37,7 +37,7 @@ if [ -n "$FORBIDDEN_REGEX" ]; then FORBIDDEN_RE="$FORBIDDEN_RE|$FORBIDDEN_REGEX"
 ALLOW_RE='(^|/)\.env\.(example|sample|template)$'
 if [ -n "$ALLOW_REGEX" ]; then ALLOW_RE="$ALLOW_RE|$ALLOW_REGEX"; fi
 is_forbidden() { printf '%s\n' "$1" | grep -Eiq "$FORBIDDEN_RE" && ! printf '%s\n' "$1" | grep -Eiq "$ALLOW_RE"; }
-# Session base (see lib.sh): review everything since "auto-claude start", not only the last commit.
+# Session base (see lib.sh): review everything since "pawl start", not only the last commit.
 BASE="$(ac_session_base "$SDIR")"
 EXCL=()
 while IFS= read -r cf; do

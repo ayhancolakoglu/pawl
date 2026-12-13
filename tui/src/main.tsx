@@ -1,7 +1,7 @@
-// auto-claude ui - a terminal dashboard for auto-claude runs.
-// Started by "auto-claude ui [name]" (which sets AC_HOME, AC_LIB and AC_CLI). Read-only towards the hook's
+// pawl ui - a terminal dashboard for pawl runs.
+// Started by "pawl ui [name]" (which sets AC_HOME, AC_LIB and AC_CLI). Read-only towards the hook's
 // counters and logs. What it does to a run: show its tmux pane, type the messages you enter, run the
-// slash commands (settings and stop go through the auto-claude CLI), attach, and, while no terminal is
+// slash commands (settings and stop go through the pawl CLI), attach, and, while no terminal is
 // attached, fit the tmux window to the panel.
 import React from 'react';
 import { render, renderToString } from 'ink';
@@ -22,9 +22,9 @@ import { STATE_ROOT, listSessions, loadMeta, readStatus, releaseClaudeSize, sess
 
 const VERSION = '0.2.0';
 
-const HELP = `auto-claude ui [name] [options]
+const HELP = `pawl ui [name] [options]
 
-Opens a dashboard for an auto-claude run: status bar (checks, reviewers, push/CI, watchdog, blocks),
+Opens a dashboard for an pawl run: status bar (checks, reviewers, push/CI, watchdog, blocks),
 tabs for the live Claude pane and the logs, and a prompt. Without a name it opens the only running
 run, or a list of runs.
 
