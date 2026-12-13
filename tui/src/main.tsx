@@ -31,7 +31,7 @@ run, or a list of runs.
 Type a message and press Enter to send it to Claude. Commands start with / (a menu completes them):
   /reviewer agy,codex   /reviewer 2 codex   /reviewer none     set the second reviewers
   /auto-push on|off                                        push + CI after checks and review
-  /stop  /stop after-milestone   /goal <condition>   /send /compact   /attach
+  /stop  /stop after-milestone   /goal [condition]   /send /compact   /attach
   /start --plan docs/PLAN.md   /init <dir>   /sessions   /status   /settings   /doctor   /help   /quit
 
 Options:
@@ -107,6 +107,7 @@ function plainStatus(session: string): string {
 	return [
 		`session:  ${session} (${s.alive ? 'running' : 'ended'})`,
 		`repo:     ${meta.repo ?? '?'}${s.git.branch ? ` [${s.git.branch}]` : ''}${s.git.commits !== undefined ? `, ${s.git.commits} commits since start` : ''}`,
+		`goal:     ${meta.goal ?? '-'}`,
 		`checks:   ${s.verify.state}${s.verify.failedSteps ? ` (${s.verify.failedSteps})` : ''}`,
 		`review:   ${s.review.state}${rv ? ` ${rv}` : ''}`,
 		`push:     ${s.push.state}${s.push.ci ? ` ci=${s.push.ci}` : ''}`,

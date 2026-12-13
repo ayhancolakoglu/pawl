@@ -2,9 +2,9 @@
 // Settings and run control go through the auto-claude CLI (AC_CLI), so the dashboard and the terminal
 // commands always behave the same and write the same files.
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { STATE_ROOT, sendToClaude, sessionOf } from './state.js';
+import { STATE_ROOT, readText, sendToClaude, sessionOf } from './state.js';
 
 export const TAB_IDS = ['claude', 'checks', 'review', 'push', 'watchdog', 'notes'] as const;
 export type CmdTab = (typeof TAB_IDS)[number];
@@ -216,13 +216,30 @@ export const COMMANDS: Command[] = [
 	},
 	{
 		name: 'goal',
-		args: '<condition>',
-		summary: 'Give the run a new /goal (replaces the current one)',
+		args: '[condition]',
+		summary: 'Show the run\'s goal, or give it a new /goal (replaces the current one)',
 		run: (_args, raw, ctx) => {
+			const text = raw.trim();
+			if (!text) {
+				const n = needRun(ctx);
+				if (n) return n;
+				const file = join(STATE_ROOT, ctx.session as string, 'prompt.txt');
+				const goal = readText(file).replace(/^\/goal\s+/, '').trim();
+				if (!goal) return { kind: 'flash', text: 'No goal recorded for this run.', tone: 'warn' };
+				const at = statSync(file).mtime;
+				return {
+					kind: 'output',
+					title: 'Goal',
+					lines: [
+						goal,
+						'',
+						`Set ${at.toLocaleString()}. Claude Code clears a goal once it is met: //goal shows Claude's own view of it.`,
+						'Change it with: /goal <new condition>',
+					],
+				};
+			}
 			const r = needAlive(ctx);
 			if (r) return r;
-			const text = raw.trim();
-			if (!text) return { kind: 'flash', text: 'Usage: /goal <condition>, e.g. /goal all milestones in docs/PLAN.md are done', tone: 'warn' };
 			if (!sendToClaude(ctx.session as string, `/goal ${text}`)) return { kind: 'flash', text: 'Could not send (session gone?).', tone: 'bad' };
 			try {
 				writeFileSync(join(STATE_ROOT, ctx.session as string, 'prompt.txt'), `/goal ${text}\n`);
