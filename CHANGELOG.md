@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0
+
+- Renamed to **pawl**. The `auto-claude` command still works (it forwards to `pawl`), as do
+  `~/.auto-claude`, `.auto-claude.env` and runs named `ac-…`; `./install.sh` moves your settings
+  to `~/.pawl`.
+- Workspace trust: `pawl start` notices Claude Code's "Do you trust this folder?" question and asks
+  you in the terminal, or answers it with `--trust`. It is never accepted silently.
+- `/goal` without a condition shows the run's goal; `pawl status` and `pawl ui --status` show it too.
+- Enter on an empty prompt line opens the selected run in the run list, and answers a dialog that
+  Claude is showing in the dashboard.
+- The run rules tell Claude to commit each finished step; `status` says when auto-push is on but the
+  repo has no remote; `codex` reviews run with `approval_policy=never`.
+- Dashboard: command menu keeps the descriptions aligned for long commands.
+- Docs: screenshot, roadmap to 1.0 (`docs/ROADMAP.md`) and a Known limitations section.
+
 ## 0.2.0
 
 - Dashboard prompt: type to message Claude, `/commands` with a completion menu (`/reviewer`,
