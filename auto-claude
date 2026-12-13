@@ -298,6 +298,7 @@ cmd_status() {
     repo="$(session_repo "$s")"
     eff="$(effective_settings "$s" "$repo")"
     echo "- $s  ($repo)"
+    [ -s "$sd/prompt.txt" ] && echo "    Goal: $(sed '1s|^/goal ||' "$sd/prompt.txt" | tr '\n' ' ' | sed 's/ *$//')"
     echo "    Reviewer: $(printf '%s\n' "$eff" | sed -n 1p)   Auto-push: $(onoff "$(printf '%s\n' "$eff" | sed -n 2p)")"
     if watchdog_pid_alive "$sd"; then echo "    Watchdog: running"; else echo "    Watchdog: OFF"; fi
     if [ -f "$sd/last-verify.log" ]; then echo "    Last check: $(grep -E '^RESULT' "$sd/last-verify.log" | tail -n 1) ($(date -r "$sd/last-verify.log" '+%Y-%m-%d %H:%M'))"; else echo "    Last check: none yet"; fi
