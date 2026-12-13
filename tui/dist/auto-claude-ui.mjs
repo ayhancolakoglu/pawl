@@ -251,11 +251,11 @@ var require_react_production = __commonJS({
       }
       console.error(error);
     };
-    function startTransition(scope) {
+    function startTransition(scope2) {
       var prevTransition = ReactSharedInternals.T, currentTransition = {};
       currentTransition.types = prevTransition !== null ? prevTransition.types : null, ReactSharedInternals.T = currentTransition;
       try {
-        var returnValue = scope(), onStartTransitionFinish = ReactSharedInternals.S;
+        var returnValue = scope2(), onStartTransitionFinish = ReactSharedInternals.S;
         onStartTransitionFinish !== null && onStartTransitionFinish(currentTransition, returnValue), typeof returnValue == "object" && returnValue !== null && typeof returnValue.then == "function" && returnValue.then(noop2, reportGlobalError);
       } catch (error) {
         reportGlobalError(error);
@@ -10749,9 +10749,6 @@ var require_jsx_runtime = __commonJS({
   }
 });
 
-// src/main.tsx
-var import_react30 = __toESM(require_react(), 1);
-
 // node_modules/ink/build/render.js
 import { Stream } from "node:stream";
 import process13 from "node:process";
@@ -16210,11 +16207,18 @@ var import_react27 = __toESM(require_react(), 1);
 var import_react28 = __toESM(require_react(), 1);
 
 // src/main.tsx
-import { spawnSync } from "node:child_process";
+import { spawnSync as spawnSync2 } from "node:child_process";
 
 // src/App.tsx
+var import_react30 = __toESM(require_react(), 1);
+
+// src/prompt.tsx
 var import_react29 = __toESM(require_react(), 1);
-import { createHash } from "node:crypto";
+
+// src/commands.ts
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join as join2 } from "node:path";
 
 // src/state.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
@@ -16274,7 +16278,7 @@ function unquote(s) {
   return s.startsWith("'") && s.endsWith("'") ? s.slice(1, -1) : s.replace(/\\(.)/g, "$1");
 }
 function loadMeta(session) {
-  let sd = join(STATE_ROOT, session), launch = readText(join(sd, "launch.sh")), repo = run("tmux", ["display-message", "-p", "-t", session, "#{session_path}"])?.trim() || void 0;
+  let sd = join(STATE_ROOT, session), launch = readText(join(sd, "launch.sh")), repo = readText(join(sd, "repo")).trim() || run("tmux", ["display-message", "-p", "-t", session, "#{session_path}"])?.trim() || void 0;
   if (!repo) {
     let m = launch.match(/^cd (.+) \|\| exit 1$/m);
     m && (repo = unquote(m[1]));
@@ -16288,7 +16292,7 @@ function loadMeta(session) {
         "bash",
         [
           "-c",
-          '. "$1" || exit 1; ac_load_config; if [ -n "$2" ] && [ -d "$2" ]; then ac_load_repo_env "$2" "$3"; fi; printf "%s\\n" "$REVIEWER" "$AUTO_PUSH" "$MAX_HOOK_BLOCKS" "$MAX_REVIEW_BLOCKS"',
+          '. "$1" || exit 1; ac_load_config; if [ -n "$2" ] && [ -d "$2" ]; then ac_load_repo_env "$2" "$3"; else ac_apply_session_settings "$3"; fi; printf "%s\\n" "$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")" "$AUTO_PUSH" "$MAX_HOOK_BLOCKS" "$MAX_REVIEW_BLOCKS"',
           "_",
           lib,
           repo || "",
@@ -16432,8 +16436,392 @@ function repoName(meta) {
   return meta.repo ? basename(meta.repo) : meta.session.replace(/^ac-/, "");
 }
 
+// src/commands.ts
+var TAB_IDS = ["claude", "checks", "review", "push", "watchdog", "notes"];
+function cli(args2, timeout = 6e4) {
+  let bin = process.env.AC_CLI;
+  if (!bin) return { ok: !1, out: 'AC_CLI is not set: start the dashboard with "auto-claude ui".' };
+  let r = spawnSync("bash", [bin, ...args2], {
+    encoding: "utf8",
+    timeout,
+    env: { ...process.env, NO_COLOR: "1" },
+    stdio: ["ignore", "pipe", "pipe"]
+  }), out = `${r.stdout ?? ""}${r.stderr ?? ""}`.trimEnd();
+  return { ok: r.status === 0, out: out || (r.error ? String(r.error.message) : "") };
+}
+function cliResult(args2, title, okKind = "flash") {
+  let r = cli(args2), lines = r.out.split(`
+`);
+  return r.ok ? okKind === "output" || lines.length > 2 ? { kind: "output", title, lines, tone: "ok" } : okKind === "reload" ? { kind: "reload", text: lines.join("  ") } : { kind: "flash", text: lines.join("  "), tone: "ok" } : lines.length <= 1 ? { kind: "flash", text: r.out.replace(/^Error: /, "") || `${title} failed.`, tone: "bad" } : { kind: "output", title, lines, tone: "bad" };
+}
+function tokenize2(s) {
+  let out = [], cur = "", quote = null, has = !1;
+  for (let ch of s)
+    quote ? ch === quote ? quote = null : cur += ch : ch === '"' || ch === "'" ? (quote = ch, has = !0) : /\s/.test(ch) ? ((has || cur) && out.push(cur), cur = "", has = !1) : (cur += ch, has = !0);
+  return (has || cur) && out.push(cur), out;
+}
+function parseLine(line) {
+  let m = line.trim().match(/^\/(\S*)\s*([\s\S]*)$/);
+  if (m)
+    return { name: m[1].toLowerCase(), args: tokenize2(m[2]), rest: m[2] };
+}
+var REVIEWER_HINTS = [
+  { value: "agy", note: "Gemini (Antigravity CLI)" },
+  { value: "codex", note: "OpenAI Codex CLI" },
+  { value: "agy,codex", note: "both, agy first" },
+  { value: "codex,agy", note: "both, codex first" },
+  { value: "none", note: "no second reviewer" },
+  { value: "1", note: "set slot 1: /reviewer 1 agy" },
+  { value: "2", note: "set slot 2: /reviewer 2 codex" }
+], needRun = (ctx) => {
+  if (!ctx.session) return { kind: "flash", text: "No run open. Pick one, or start one with /start --plan docs/PLAN.md", tone: "warn" };
+}, needAlive = (ctx) => {
+  let r = needRun(ctx);
+  if (r) return r;
+  if (!ctx.alive) return { kind: "flash", text: "This run has ended (start a new one with /start).", tone: "warn" };
+}, COMMANDS = [
+  {
+    name: "help",
+    aliases: ["?"],
+    args: "[command]",
+    summary: "List the commands and keys",
+    argHints: () => COMMANDS.map((c) => ({ value: c.name, note: c.summary })),
+    run: (args2) => ({ kind: "output", title: "Help", lines: helpLines(args2[0]) })
+  },
+  {
+    name: "reviewer",
+    aliases: ["reviewers"],
+    args: "[slot] <agy|codex|none|list>",
+    summary: "Set the second reviewers (e.g. /reviewer agy,codex  /reviewer 2 codex)",
+    argHints: (args2) => args2.length >= 2 && /^\d+$/.test(args2[0]) ? [
+      { value: "agy", note: "Gemini" },
+      { value: "codex", note: "OpenAI Codex" },
+      { value: "none", note: "clear this slot" }
+    ] : REVIEWER_HINTS,
+    run: (args2, _raw, ctx) => args2.length === 0 ? {
+      kind: "flash",
+      text: ctx.session ? `Reviewer: ${ctx.reviewer ?? "?"}. Change it with /reviewer agy, /reviewer agy,codex, /reviewer 2 codex or /reviewer none` : "Usage: /reviewer agy | codex | agy,codex | none | <slot> <name>"
+    } : cliResult(["set", "reviewer", ...args2, ...scope(ctx)], "Reviewer", "reload")
+  },
+  {
+    name: "auto-push",
+    aliases: ["autopush", "push"],
+    args: "[on|off]",
+    summary: "Push + wait for CI after checks and review pass (never --force, never main)",
+    argHints: () => [
+      { value: "on", note: "push after checks and review pass" },
+      { value: "off", note: "never push" }
+    ],
+    run: (args2, _raw, ctx) => {
+      let v = args2[0]?.toLowerCase();
+      if (!v || v === "toggle") {
+        if (!ctx.session) return { kind: "flash", text: "Usage: /auto-push on|off" };
+        v = ctx.autoPush ? "off" : "on";
+      }
+      return cliResult(["set", "auto-push", v, ...scope(ctx)], "Auto-push", "reload");
+    }
+  },
+  {
+    name: "stop",
+    args: "[now|after-milestone]",
+    summary: "Stop the run now, or after Claude finished and committed the current milestone",
+    needsSession: !0,
+    argHints: () => [
+      { value: "now", note: "stop right away (default)" },
+      { value: "after-milestone", note: "finish + commit the current milestone, then end" }
+    ],
+    run: (args2, _raw, ctx) => {
+      let r = needAlive(ctx);
+      if (r) return r;
+      let s = ctx.session, a = (args2[0] ?? "now").toLowerCase().replace(/^--/, "");
+      return /^(after|after-milestone|milestone|finish)$/.test(a) ? cliResult(["stop", s, "--after-milestone"], "Stop after milestone", "output") : a !== "now" ? { kind: "flash", text: "Usage: /stop [now|after-milestone]", tone: "warn" } : {
+        kind: "confirm",
+        prompt: `Stop ${s} right away? Claude is interrupted, uncommitted changes stay in the working tree.`,
+        run: () => cliResult(["stop", s], "Stop", "output")
+      };
+    }
+  },
+  {
+    name: "goal",
+    args: "<condition>",
+    summary: "Give the run a new /goal (replaces the current one)",
+    run: (_args, raw, ctx) => {
+      let r = needAlive(ctx);
+      if (r) return r;
+      let text = raw.trim();
+      if (!text) return { kind: "flash", text: "Usage: /goal <condition>, e.g. /goal all milestones in docs/PLAN.md are done", tone: "warn" };
+      if (!sendToClaude(ctx.session, `/goal ${text}`)) return { kind: "flash", text: "Could not send (session gone?).", tone: "bad" };
+      try {
+        writeFileSync(join2(STATE_ROOT, ctx.session, "prompt.txt"), `/goal ${text}
+`);
+      } catch {
+      }
+      return { kind: "reload", text: "New goal sent to Claude." };
+    }
+  },
+  {
+    name: "send",
+    args: "<text>",
+    summary: "Send text to Claude as typed, e.g. /send /compact (plain text needs no /send)",
+    run: (_args, raw, ctx) => {
+      let r = needAlive(ctx);
+      return r || (raw.trim() ? sendToClaude(ctx.session, raw.trim()) ? { kind: "flash", text: "Sent to Claude.", tone: "ok" } : { kind: "flash", text: "Could not send (session gone?).", tone: "bad" } : { kind: "flash", text: "Usage: /send <text>", tone: "warn" });
+    }
+  },
+  {
+    name: "attach",
+    summary: "Attach to the tmux session for full control (Ctrl+B, D comes back)",
+    run: (_a, _r, ctx) => needAlive(ctx) ?? { kind: "attach", session: ctx.session }
+  },
+  {
+    name: "tab",
+    args: "<claude|checks|review|push|watchdog|notes>",
+    summary: "Show a tab (also: Tab / Shift+Tab, \u2190/\u2192 on an empty line)",
+    argHints: () => TAB_IDS.map((t) => ({ value: t })),
+    run: (args2) => {
+      let t = (args2[0] ?? "").toLowerCase(), hit = TAB_IDS.find((x) => x === t) ?? TAB_IDS.find((x) => t && x.startsWith(t));
+      return hit ? { kind: "tab", tab: hit } : { kind: "flash", text: `Usage: /tab ${TAB_IDS.join("|")}`, tone: "warn" };
+    }
+  },
+  {
+    name: "status",
+    summary: "Status of all runs (auto-claude status)",
+    run: () => cliResult(["status"], "Status", "output")
+  },
+  {
+    name: "settings",
+    aliases: ["config"],
+    summary: "Show the settings files and values (auto-claude config)",
+    run: () => cliResult(["config"], "Settings", "output")
+  },
+  {
+    name: "sessions",
+    aliases: ["runs"],
+    summary: "Pick another run",
+    run: () => ({ kind: "pick" })
+  },
+  {
+    name: "open",
+    args: "<name>",
+    summary: "Open a run by name",
+    run: (args2) => args2[0] ? { kind: "open", session: sessionOf(args2[0]) } : { kind: "flash", text: "Usage: /open <name>", tone: "warn" }
+  },
+  {
+    name: "start",
+    args: '[repo] --plan docs/PLAN.md | --goal "\u2026" [--reviewer agy,codex] [--push]',
+    summary: "Start a run (repo defaults to the folder the dashboard was opened in)",
+    argHints: (args2) => {
+      let used = new Set(args2);
+      return [
+        { value: "--plan", note: "docs/PLAN.md" },
+        { value: "--goal", note: '"condition"' },
+        { value: "--reviewer", note: "agy | codex | agy,codex | none" },
+        { value: "--push", note: "push + CI after checks and review" },
+        { value: "--name", note: "session name" }
+      ].filter((h) => !used.has(h.value));
+    },
+    run: (args2) => {
+      if (args2.length === 0) return { kind: "flash", text: 'Usage: /start [repo] --plan docs/PLAN.md  or  /start --goal "\u2026"', tone: "warn" };
+      let r = cli(["start", ...args2], 3e4), m = r.out.match(/^Started: (ac-\S+)/m);
+      return r.ok && m ? { kind: "open", session: m[1] } : { kind: "output", title: "Start", lines: r.out.split(`
+`), tone: r.ok ? "ok" : "bad" };
+    }
+  },
+  {
+    name: "init",
+    args: '<dir> ["idea"] [--template]',
+    summary: "Set up a new project and plan it with Claude (runs in the full terminal)",
+    run: (args2) => args2[0] ? { kind: "run", args: ["init", ...args2] } : { kind: "flash", text: 'Usage: /init <dir> ["idea"] [--template]', tone: "warn" }
+  },
+  {
+    name: "doctor",
+    summary: "Check the requirements (tmux, claude, gh, agy, codex, node \u2026)",
+    run: () => cliResult(["doctor"], "Doctor", "output")
+  },
+  {
+    name: "quit",
+    aliases: ["exit", "q"],
+    summary: "Leave the dashboard (the run keeps going)",
+    run: () => ({ kind: "quit" })
+  }
+];
+function scope(ctx) {
+  return ctx.session ? ["--session", ctx.session] : ["--global"];
+}
+function findCommand(name) {
+  let n = name.toLowerCase();
+  return COMMANDS.find((c) => c.name === n || c.aliases?.includes(n));
+}
+function helpLines(topic) {
+  if (topic) {
+    let c = findCommand(topic.replace(/^\//, ""));
+    return c ? [
+      `/${c.name}${c.args ? ` ${c.args}` : ""}`,
+      `  ${c.summary}`,
+      ...c.aliases?.length ? [`  aliases: ${c.aliases.map((a) => `/${a}`).join(" ")}`] : []
+    ] : [`Unknown command: ${topic}`];
+  }
+  let w = Math.max(...COMMANDS.map((c) => c.name.length + (c.args ? c.args.length + 1 : 0)));
+  return [
+    "Type a message and press Enter to send it to Claude. Commands start with /:",
+    "",
+    ...COMMANDS.map((c) => `  /${`${c.name}${c.args ? ` ${c.args}` : ""}`.padEnd(Math.min(w, 44))}  ${c.summary}`),
+    "",
+    "Claude Code\u2019s own slash commands: start them with // (//compact sends /compact) or use /send.",
+    "",
+    "Keys: Tab / Shift+Tab next/previous tab (completes a command while the menu is open)",
+    "      \u2190/\u2192 switch tabs on an empty line \xB7 \u2191\u2193 PgUp/PgDn scroll \xB7 End follow",
+    "      Esc clear the line / close this view \xB7 Ctrl+C clear the line, then quit"
+  ];
+}
+function suggestions(line, ctx) {
+  if (!line.startsWith("/") || line.startsWith("//")) return [];
+  let sp = line.indexOf(" ");
+  if (sp === -1) {
+    let typed = line.slice(1).toLowerCase(), hits = COMMANDS.filter((c) => c.name.startsWith(typed) || c.aliases?.some((a) => a.startsWith(typed) && typed.length > 0)), more = typed ? COMMANDS.filter((c) => !hits.includes(c) && c.name.includes(typed)) : [];
+    return [...hits, ...more].map((c) => ({
+      label: `/${c.name}${c.args ? ` ${c.args}` : ""}`,
+      note: c.summary,
+      insert: `/${c.name}${c.args ? " " : ""}`,
+      runnable: !c.args || /^\[/.test(c.args)
+    }));
+  }
+  let cmd = findCommand(line.slice(1, sp));
+  if (!cmd?.argHints) return [];
+  let words = line.slice(sp + 1).split(" "), current = words[words.length - 1], before = words.slice(0, -1).filter(Boolean), prefix = line.slice(0, line.length - current.length);
+  return cmd.argHints([...before, current], ctx).filter((h) => h.value.toLowerCase().startsWith(current.toLowerCase()) && h.value !== current).map((h) => ({ label: h.value, note: h.note, insert: `${prefix}${h.value}`, runnable: !0 }));
+}
+function execute(line, ctx) {
+  let text = line.trim();
+  if (!text) return { kind: "flash", text: "" };
+  if (text.startsWith("//"))
+    return findCommand("send").run([], text.slice(1), ctx);
+  let p = parseLine(text);
+  if (!p) {
+    let r = needAlive(ctx);
+    return r || (sendToClaude(ctx.session, text) ? { kind: "flash", text: "Sent to Claude.", tone: "ok" } : { kind: "flash", text: "Could not send (session gone?).", tone: "bad" });
+  }
+  if (!p.name) return { kind: "output", title: "Help", lines: helpLines() };
+  let cmd = findCommand(p.name);
+  if (!cmd) {
+    let hits = COMMANDS.filter((c) => c.name.startsWith(p.name));
+    hits.length === 1 && (cmd = hits[0]);
+  }
+  if (!cmd)
+    return {
+      kind: "flash",
+      text: `Unknown command /${p.name}. /help lists them; to send it to Claude Code type //${p.name}${p.rest ? ` ${p.rest}` : ""}`,
+      tone: "warn"
+    };
+  if (cmd.needsSession) {
+    let r = needRun(ctx);
+    if (r) return r;
+  }
+  return cmd.run(p.args, p.rest, ctx);
+}
+
+// src/prompt.tsx
+var import_jsx_runtime = __toESM(require_jsx_runtime(), 1), ACCENT = "#D97757", MENU_MAX = 7, HISTORY = [], execTyped = (line) => !!findCommand(line.trim().slice(1));
+function useCommandLine({ ctx, active, onResult, onNav, onQuit }) {
+  let [input, setInputState] = (0, import_react29.useState)(""), [menuSel, setMenuSelState] = (0, import_react29.useState)(0), [confirm, setConfirm] = (0, import_react29.useState)(), inputRef = (0, import_react29.useRef)(""), selRef = (0, import_react29.useRef)(0), hist = (0, import_react29.useRef)(-1), setInput = (v) => {
+    inputRef.current = v, setInputState(v), selRef.current = 0, setMenuSelState(0);
+  }, setSel = (n) => {
+    selRef.current = n, setMenuSelState(n);
+  }, shown = suggestions(input, ctx).slice(0, MENU_MAX), run2 = (line) => {
+    line.trim() && HISTORY[HISTORY.length - 1] !== line.trim() && HISTORY.push(line.trim()), hist.current = -1, setInput("");
+    let r = execute(line, ctx);
+    r.kind === "confirm" ? setConfirm({ prompt: r.prompt, run: r.run }) : onResult(r);
+  };
+  return use_input_default(
+    (ch, key) => {
+      if (confirm) {
+        let c = confirm;
+        setConfirm(void 0), onResult(ch === "y" || ch === "Y" ? c.run() : { kind: "flash", text: "Cancelled." });
+        return;
+      }
+      let cur = inputRef.current, list = suggestions(cur, ctx).slice(0, MENU_MAX), sel = Math.min(selRef.current, Math.max(0, list.length - 1));
+      if (key.ctrl && ch === "c") {
+        cur ? setInput("") : onQuit();
+        return;
+      }
+      if (key.return) {
+        if (list.length > 0) {
+          let s = list[sel], typing = cur.indexOf(" ") === -1, exact = typing && execTyped(cur);
+          if (typing && !exact) {
+            s.runnable ? run2(s.insert.trim()) : setInput(s.insert);
+            return;
+          }
+          if (!typing && !/\s$/.test(cur)) {
+            run2(s.insert);
+            return;
+          }
+        }
+        run2(cur);
+        return;
+      }
+      if (key.tab && list.length > 0 && !key.shift) {
+        setInput(list[sel].insert);
+        return;
+      }
+      if (list.length > 0 && (key.upArrow || key.downArrow)) {
+        setSel((sel + (key.upArrow ? -1 : 1) + list.length) % list.length);
+        return;
+      }
+      if (key.escape) {
+        cur ? setInput("") : onNav(ch, key, !0);
+        return;
+      }
+      if (key.backspace || key.delete) {
+        cur && setInput(cur.slice(0, -1));
+        return;
+      }
+      if (key.ctrl && ch === "u") {
+        setInput("");
+        return;
+      }
+      if (key.ctrl && ch === "w") {
+        setInput(cur.replace(/\S+\s*$/, ""));
+        return;
+      }
+      if (key.ctrl && (ch === "p" || ch === "n")) {
+        if (HISTORY.length === 0) return;
+        let h = hist.current === -1 ? HISTORY.length : hist.current;
+        h = ch === "p" ? Math.max(0, h - 1) : h + 1, h >= HISTORY.length ? (hist.current = -1, setInput("")) : (hist.current = h, setInput(HISTORY[h]));
+        return;
+      }
+      if (ch && !key.ctrl && !key.meta && !key.tab && !key.upArrow && !key.downArrow && !key.leftArrow && !key.rightArrow && !key.pageUp && !key.pageDown) {
+        setInput(cur + ch.replace(/[\r\n]+/g, " "));
+        return;
+      }
+      onNav(ch, key, cur === "");
+    },
+    { isActive: active }
+  ), { input, menu: shown, menuSel: Math.min(menuSel, Math.max(0, shown.length - 1)), confirm, menuRows: shown.length };
+}
+function PromptBox({ api, width, placeholder }) {
+  return api.confirm ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { borderStyle: "round", borderColor: "yellow", paddingX: 1, width, children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Text, { color: "yellow", wrap: "truncate-end", children: [
+    api.confirm.prompt,
+    " ",
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { bold: !0, children: "[y/N]" })
+  ] }) }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { borderStyle: "round", borderColor: api.input.startsWith("/") ? ACCENT : "gray", paddingX: 1, width, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: ACCENT, children: "\u203A " }),
+    api.input ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { wrap: "truncate-start", children: api.input }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, wrap: "truncate-end", children: placeholder }),
+    api.input ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { inverse: !0, children: " " }) : null
+  ] });
+}
+function CommandMenu({ api, width }) {
+  if (api.menu.length === 0 || api.confirm) return null;
+  let labelW = Math.min(46, Math.max(...api.menu.map((m) => m.label.length)) + 2);
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { flexDirection: "column", paddingX: 2, width, children: api.menu.map((m, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: i === api.menuSel ? ACCENT : void 0, bold: i === api.menuSel, children: (i === api.menuSel ? "\u276F " : "  ") + m.label.padEnd(labelW).slice(0, labelW) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, wrap: "truncate-end", children: m.note ?? "" })
+  ] }, m.label)) });
+}
+
 // src/App.tsx
-var import_jsx_runtime = __toESM(require_jsx_runtime(), 1), ACCENT = "#D97757", fittedSessions = /* @__PURE__ */ new Set();
+import { createHash } from "node:crypto";
+var import_jsx_runtime2 = __toESM(require_jsx_runtime(), 1);
+var fittedSessions = /* @__PURE__ */ new Set();
 function hhmm(d) {
   return d ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "";
 }
@@ -16444,15 +16832,15 @@ function ago(d, now = Date.now()) {
 }
 var toneColor = { ok: "green", bad: "red", warn: "yellow", busy: "cyan", off: "gray" }, toneIcon = { ok: "\u2713", bad: "\u2717", warn: "!", busy: "\u25D0", off: "\u25CB" };
 function Badge({ tone, label }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Text, { color: toneColor[tone], children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { color: toneColor[tone], children: [
     toneIcon[tone],
     " ",
     label
   ] });
 }
 function Field({ name, children }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { marginRight: 3, flexShrink: 0, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, children: `${name} ` }),
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { marginRight: 3, flexShrink: 0, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: `${name} ` }),
     children
   ] });
 }
@@ -16494,13 +16882,13 @@ function reviewTone(state) {
 }
 function ReviewField({ status, meta }) {
   let r = status.review;
-  return r.state === "off" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Badge, { tone: "off", label: "off" }) : r.state === "none" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Badge, { tone: "off", label: `${meta.reviewer}: not run yet` }) : r.state === "running" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Badge, { tone: "busy", label: `${meta.reviewer} running\u2026` }) : r.state === "nodiff" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Badge, { tone: "ok", label: "no diff" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { children: [
-    r.reviewers.map((rv, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { marginRight: i < r.reviewers.length - 1 ? 1 : 0, children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Text, { color: toneColor[rv.verdict === "SKIPPED" ? "off" : reviewTone(rv.verdict)], children: [
+  return r.state === "off" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: "off", label: "off" }) : r.state === "none" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: "off", label: `${meta.reviewer}: not run yet` }) : r.state === "running" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: "busy", label: `${meta.reviewer} running\u2026` }) : r.state === "nodiff" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: "ok", label: "no diff" }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { children: [
+    r.reviewers.map((rv, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { marginRight: i < r.reviewers.length - 1 ? 1 : 0, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { color: toneColor[rv.verdict === "SKIPPED" ? "off" : reviewTone(rv.verdict)], children: [
       rv.name.split(" ")[0],
       " ",
       rv.verdict === "SKIPPED" ? "skipped" : rv.verdict
     ] }) }, rv.name)),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Text, { dimColor: !0, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { dimColor: !0, children: [
       " ",
       hhmm(r.at)
     ] })
@@ -16527,46 +16915,46 @@ function pushBadge(status) {
 }
 function StatusBar({ meta, status, activity, now, width }) {
   let [ct, cl] = claudeTone(status, activity, now), [vt, vl] = verifyBadge(status), [pt, pl] = pushBadge(status), g = status.git, hookTone = status.hookBlocks >= meta.maxHookBlocks ? "bad" : status.hookBlocks > 0 ? "warn" : "ok";
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { flexDirection: "column", borderStyle: "round", borderColor: ACCENT, paddingX: 1, width, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B auto-claude" }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Text, { children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", borderStyle: "round", borderColor: ACCENT, paddingX: 1, width, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B auto-claude" }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { children: [
         " ",
         meta.session
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, children: "  \xB7  " }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { bold: !0, children: repoName(meta) }),
-      g.branch ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: "cyan", children: ` (${g.branch})` }) : null,
-      g.commits !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, children: `  \xB7  ${g.commits} commit${g.commits === 1 ? "" : "s"} since start` }) : null,
-      g.dirty ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, children: `  \xB7  ${g.dirty} changed` }) : null
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: "  \xB7  " }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: !0, children: repoName(meta) }),
+      g.branch ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: "cyan", children: ` (${g.branch})` }) : null,
+      g.commits !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: `  \xB7  ${g.commits} commit${g.commits === 1 ? "" : "s"} since start` }) : null,
+      g.dirty ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: `  \xB7  ${g.dirty} changed` }) : null
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { marginRight: 1, flexShrink: 0, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, children: "goal" }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { wrap: "truncate-end", children: meta.goal ?? "\u2014" })
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { marginRight: 1, flexShrink: 0, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: "goal" }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { wrap: "truncate-end", children: meta.goal ?? "\u2014" })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Field, { name: "Claude", children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Badge, { tone: ct, label: cl }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Field, { name: "Checks", children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Badge, { tone: vt, label: vl }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Field, { name: "Review", children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReviewField, { status, meta }) })
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { name: "Claude", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: ct, label: cl }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { name: "Checks", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: vt, label: vl }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { name: "Review", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(ReviewField, { status, meta }) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Field, { name: "Push", children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Badge, { tone: pt, label: pl }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Field, { name: "Watchdog", children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Badge, { tone: status.watchdog ? "ok" : status.alive ? "bad" : "off", label: status.watchdog ? "on" : "off" }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Field, { name: "Blocks", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Text, { color: toneColor[hookTone], children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { name: "Push", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: pt, label: pl }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { name: "Watchdog", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: status.watchdog ? "ok" : status.alive ? "bad" : "off", label: status.watchdog ? "on" : "off" }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Field, { name: "Blocks", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { color: toneColor[hookTone], children: [
           status.hookBlocks,
           "/",
           meta.maxHookBlocks
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, children: " checks \xB7 " }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Text, { color: status.reviewBlocks > 0 ? "yellow" : void 0, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: " checks \xB7 " }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { color: status.reviewBlocks > 0 ? "yellow" : void 0, children: [
           status.reviewBlocks,
           "/",
           meta.maxReviewBlocks
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, children: " review" })
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: " review" })
       ] }),
-      status.stopRequested ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: "yellow", children: "\u25A0 stop after milestone requested" }) : null
+      status.stopRequested ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: "yellow", children: "\u25A0 stop after milestone requested" }) : null
     ] })
   ] });
 }
@@ -16584,11 +16972,11 @@ function tabTone(id, status) {
   if (id === "push") return status.push.state === "off" ? void 0 : pushBadge(status)[0];
 }
 function TabBar({ tab: tab2, status }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { paddingX: 1, children: TABS.map((t, i) => {
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { paddingX: 1, children: TABS.map((t, i) => {
     let active = t.id === tab2, tone = tabTone(t.id, status);
-    return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { marginRight: 1, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { inverse: active, bold: active, color: active ? ACCENT : void 0, dimColor: !active, children: ` ${i + 1} ${t.label} ` }),
-      tone && tone !== "off" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: toneColor[tone], children: toneIcon[tone] }) : null
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { marginRight: 1, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { inverse: active, bold: active, color: active ? ACCENT : void 0, dimColor: !active, children: ` ${i + 1} ${t.label} ` }),
+      tone && tone !== "off" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: toneColor[tone], children: toneIcon[tone] }) : null
     ] }, t.id);
   }) });
 }
@@ -16607,9 +16995,9 @@ function wrapLines(lines, width) {
 }
 function ScrollView({ lines, height, offset, empty }) {
   if (lines.length === 0)
-    return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { height, paddingX: 1, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, children: empty ?? "(empty)" }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { height, paddingX: 1, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: empty ?? "(empty)" }) });
   let end = Math.max(0, lines.length - offset), start = Math.max(0, end - height), view = lines.slice(start, end);
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { flexDirection: "column", height, paddingX: 1, overflow: "hidden", children: view.map((l, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { wrap: "truncate-end", children: l === "" ? " " : l }, start + i)) });
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { flexDirection: "column", height, paddingX: 1, overflow: "hidden", children: view.map((l, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { wrap: "truncate-end", children: l === "" ? " " : l }, start + i)) });
 }
 function colorLogLine(line) {
   return /^(OK {2}|RESULT: PASSED|VERDICT: OK)/.test(line) ? `\x1B[32m${line}\x1B[39m` : /^(FAIL |RESULT: FAILED|VERDICT: ISSUES|Reviewer failed|RESULT: no usable)/.test(line) ? `\x1B[31m${line}\x1B[39m` : /^(== |## )/.test(line) ? `\x1B[1m${line}\x1B[22m` : /^Note:/.test(line) ? `\x1B[33m${line}\x1B[39m` : line;
@@ -16637,22 +17025,58 @@ function tabLines(tab2, meta, status) {
       return { lines: [], empty: "" };
   }
 }
-function InputBox({ value, width }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { borderStyle: "round", borderColor: ACCENT, paddingX: 1, width, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: ACCENT, children: "\u203A " }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { wrap: "truncate-start", children: value }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { inverse: !0, children: " " })
-  ] });
-}
+var FLASH_COLOR = { ok: "green", bad: "red", warn: "yellow" };
 function Dashboard({ session, cols, rows, interactive: interactive2 = !0, initialTab = "claude", onExit }) {
-  let meta = (0, import_react29.useMemo)(() => loadMeta(session), [session]), isAlive = () => tmuxSessions().includes(session), [status, setStatus] = (0, import_react29.useState)(() => readStatus(meta, isAlive())), [pane, setPane] = (0, import_react29.useState)(() => capturePane(session)), activity = (0, import_react29.useRef)({ changedAt: Date.now(), prompt: !1 }), lastHash = (0, import_react29.useRef)(""), [now, setNow] = (0, import_react29.useState)(Date.now()), [tab2, setTab] = (0, import_react29.useState)(initialTab), [offset, setOffset] = (0, import_react29.useState)(0), [input, setInput] = (0, import_react29.useState)(null), [flash, setFlash] = (0, import_react29.useState)(null), [tick, setTick] = (0, import_react29.useState)(0), footerRows = input !== null ? 3 : 1, panelHeight = Math.max(3, rows - 6 - 1 - 2 - footerRows - 1), panelWidth = Math.max(10, cols - 4);
-  (0, import_react29.useEffect)(() => {
+  let [meta, setMeta] = (0, import_react30.useState)(() => loadMeta(session)), isAlive = () => tmuxSessions().includes(session), [status, setStatus] = (0, import_react30.useState)(() => readStatus(meta, isAlive())), [pane, setPane] = (0, import_react30.useState)(() => capturePane(session)), activity = (0, import_react30.useRef)({ changedAt: Date.now(), prompt: !1 }), lastHash = (0, import_react30.useRef)(""), [now, setNow] = (0, import_react30.useState)(Date.now()), [tab2, setTab] = (0, import_react30.useState)(initialTab), [offset, setOffset] = (0, import_react30.useState)(0), [output, setOutput] = (0, import_react30.useState)(null), [flash, setFlash] = (0, import_react30.useState)(null), [tick, setTick] = (0, import_react30.useState)(0), flashTimer = (0, import_react30.useRef)(void 0), { exit } = use_app_default(), done = (a) => {
+    onExit?.(a), exit();
+  }, flashMsg = (text, tone) => {
+    if (flashTimer.current && clearTimeout(flashTimer.current), !text) return setFlash(null);
+    setFlash({ text, tone }), flashTimer.current = setTimeout(() => setFlash(null), 5e3);
+  }, reload = () => {
+    let m = loadMeta(session);
+    setMeta(m), setStatus(readStatus(m, isAlive()));
+  }, ctx = { session, alive: status.alive, reviewer: meta.reviewer, autoPush: meta.autoPush }, goTab = (t) => {
+    setTab(t), setOffset(0), setOutput(null);
+  }, onResult = (r) => {
+    switch (r.kind) {
+      case "flash":
+        return flashMsg(r.text, r.tone);
+      case "output":
+        return setOutput({ title: r.title, lines: r.lines, tone: r.tone }), setOffset(Number.MAX_SAFE_INTEGER), reload();
+      case "reload":
+        return reload(), flashMsg(r.text, "ok");
+      case "tab":
+        return goTab(r.tab);
+      case "quit":
+      case "pick":
+        return done({ kind: r.kind });
+      case "open":
+        return r.session === session ? flashMsg(`${session} is already open.`) : done({ kind: "open", session: r.session });
+      case "attach":
+        return done({ kind: "attach", session: r.session });
+      case "run":
+        return done({ kind: "run", args: r.args, session });
+      default:
+        return;
+    }
+  }, nav = (ch, key, empty) => {
+    let idx = TABS.findIndex((t) => t.id === tab2), go = (i) => goTab(TABS[(i + TABS.length) % TABS.length].id);
+    key.escape ? (output && setOutput(null), setOffset(0)) : key.tab ? go(key.shift ? idx - 1 : idx + 1) : key.meta && /^[1-6]$/.test(ch) ? go(Number(ch) - 1) : empty && key.rightArrow ? go(idx + 1) : empty && key.leftArrow ? go(idx - 1) : key.upArrow ? setOffset((o) => Math.min(maxOffset, o + 1)) : key.downArrow ? setOffset((o) => Math.max(0, Math.min(o, maxOffset) - 1)) : key.pageUp ? setOffset((o) => Math.min(maxOffset, o + panelHeight - 1)) : key.pageDown ? setOffset((o) => Math.max(0, Math.min(o, maxOffset) - panelHeight + 1)) : key.home ? setOffset(maxOffset) : key.end && setOffset(0);
+  }, api = useCommandLine({ ctx, active: interactive2, onResult, onNav: (c, k, e) => nav(c, k, e), onQuit: () => done({ kind: "quit" }) }), panelHeight = Math.max(3, rows - 6 - 1 - 2 - api.menuRows - 3 - 1 - 1), panelWidth = Math.max(10, cols - 4);
+  (0, import_react30.useEffect)(() => {
     if (!interactive2) return;
     let t = setInterval(() => {
       setStatus(readStatus(meta, isAlive())), setTick((x) => x + 1);
     }, 2e3);
     return () => clearInterval(t);
-  }, [meta, interactive2]), (0, import_react29.useEffect)(() => {
+  }, [meta, interactive2]), (0, import_react30.useEffect)(() => {
+    if (!interactive2) return;
+    let t = setInterval(() => {
+      let m = loadMeta(session);
+      setMeta((old) => old.reviewer === m.reviewer && old.autoPush === m.autoPush && old.goal === m.goal ? old : m);
+    }, 1e4);
+    return () => clearInterval(t);
+  }, [session, interactive2]), (0, import_react30.useEffect)(() => {
     if (!interactive2) return;
     let t = setInterval(() => {
       let lines = capturePane(session);
@@ -16664,20 +17088,20 @@ function Dashboard({ session, cols, rows, interactive: interactive2 = !0, initia
     }, 1e3);
     return () => clearInterval(t);
   }, [session, interactive2]);
-  let fitted = (0, import_react29.useRef)("");
-  (0, import_react29.useEffect)(() => {
+  let fitted = (0, import_react30.useRef)("");
+  (0, import_react30.useEffect)(() => {
     if (!interactive2 || !status.alive) return;
     if (clientsAttached(session) > 0) {
       fittedSessions.has(session) && (releaseClaudeSize(session), fittedSessions.delete(session)), fitted.current = "";
       return;
     }
-    if (tab2 !== "claude") return;
+    if (tab2 !== "claude" || output) return;
     let key = `${panelWidth}x${panelHeight}`;
     fitted.current === key && fittedSessions.has(session) || (fitted.current = key, fittedSessions.add(session), fitClaude(session, panelWidth, panelHeight));
-  }, [interactive2, status.alive, tab2, panelWidth, panelHeight, session, tick]);
-  let flashMsg = (m) => {
-    setFlash(m), setTimeout(() => setFlash(null), 3e3);
-  }, content = (0, import_react29.useMemo)(() => {
+  }, [interactive2, status.alive, tab2, output, panelWidth, panelHeight, session, tick]);
+  let content = (0, import_react30.useMemo)(() => {
+    if (output)
+      return { lines: wrapLines(output.lines, panelWidth - 2).map(colorLogLine), empty: "(no output)" };
     if (tab2 === "claude")
       return {
         lines: pane ?? [],
@@ -16685,65 +17109,100 @@ function Dashboard({ session, cols, rows, interactive: interactive2 = !0, initia
       };
     let t = tabLines(tab2, meta, status);
     return { lines: wrapLines(t.lines, panelWidth - 2).map(colorLogLine), empty: t.empty };
-  }, [tab2, pane, meta, status, panelWidth, tick]), maxOffset = Math.max(0, content.lines.length - panelHeight), { exit } = use_app_default(), done = (a) => {
-    onExit?.(a), exit();
-  };
-  use_input_default(
-    (ch, key) => {
-      if (input !== null) {
-        if (key.escape) setInput(null);
-        else if (key.return) {
-          let text = input.trim();
-          setInput(null), text && flashMsg(sendToClaude(session, text) ? "Sent to Claude." : "Could not send (session gone?).");
-        } else key.backspace || key.delete ? setInput(input.slice(0, -1)) : ch && !key.ctrl && !key.meta && setInput(input + ch.replace(/[\r\n]+/g, " "));
-        return;
-      }
-      let idx = TABS.findIndex((t) => t.id === tab2), go = (i) => {
-        setTab(TABS[(i + TABS.length) % TABS.length].id), setOffset(0);
-      };
-      ch === "q" ? done({ kind: "quit" }) : /^[1-6]$/.test(ch) ? go(Number(ch) - 1) : key.tab || key.rightArrow ? go(key.shift ? idx - 1 : idx + 1) : key.leftArrow ? go(idx - 1) : key.upArrow || ch === "k" ? setOffset((o) => Math.min(maxOffset, o + 1)) : key.downArrow || ch === "j" ? setOffset((o) => Math.max(0, o - 1)) : key.pageUp || ch === "u" ? setOffset((o) => Math.min(maxOffset, o + panelHeight - 1)) : key.pageDown || ch === "d" ? setOffset((o) => Math.max(0, o - panelHeight + 1)) : ch === "g" || key.home ? setOffset(maxOffset) : ch === "G" || key.end ? setOffset(0) : ch === "s" ? done({ kind: "pick" }) : ch === "a" ? status.alive ? done({ kind: "attach", session }) : flashMsg("The session has ended, nothing to attach to.") : ch === "i" && (status.alive ? (setTab("claude"), setOffset(0), setInput("")) : flashMsg("The session has ended."));
-    },
-    { isActive: interactive2 }
-  );
-  let scrolled = Math.min(offset, maxOffset);
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { flexDirection: "column", width: cols, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(StatusBar, { meta, status, activity: activity.current, now, width: cols }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TabBar, { tab: tab2, status }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { borderStyle: "round", borderColor: "gray", flexDirection: "column", width: cols, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ScrollView, { lines: content.lines, height: panelHeight, offset: scrolled, empty: content.empty }) }),
-    input !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(InputBox, { value: input, width: cols }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { paddingX: 1, children: flash ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: "yellow", children: flash }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Text, { dimColor: !0, wrap: "truncate-end", children: [
-      scrolled > 0 ? `\u2191 ${scrolled} lines up (G: follow) \xB7 ` : "",
-      "1-6/tab switch \xB7 \u2191\u2193 PgUp/PgDn scroll \xB7 i message Claude \xB7 a attach \xB7 s sessions \xB7 q quit"
+  }, [tab2, pane, meta, status, panelWidth, tick, output]), maxOffset = Math.max(0, content.lines.length - panelHeight), scrolled = Math.min(offset, maxOffset), placeholder = status.alive ? "Message Claude, or / for commands (/reviewer, /auto-push, /stop, /help \u2026)" : "Run ended. / for commands (/start, /sessions, /help \u2026)";
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", width: cols, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(StatusBar, { meta, status, activity: activity.current, now, width: cols }),
+    output ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { paddingX: 1, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { inverse: !0, bold: !0, color: output.tone === "bad" ? "red" : ACCENT, children: ` ${output.title} ` }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: " Esc closes" })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(TabBar, { tab: tab2, status }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { borderStyle: "round", borderColor: output ? output.tone === "bad" ? "red" : ACCENT : "gray", flexDirection: "column", width: cols, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(ScrollView, { lines: content.lines, height: panelHeight, offset: scrolled, empty: content.empty }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(CommandMenu, { api, width: cols }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(PromptBox, { api, width: cols, placeholder }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { paddingX: 1, height: 1, overflow: "hidden", children: flash ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: flash.tone ? FLASH_COLOR[flash.tone] : "yellow", wrap: "truncate-end", children: flash.text }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { dimColor: !0, wrap: "truncate-end", children: [
+      scrolled > 0 ? `\u2191 ${scrolled} lines up (End: follow) \xB7 ` : "",
+      "Enter send \xB7 / commands \xB7 Tab switch tab \xB7 \u2191\u2193 PgUp/PgDn scroll \xB7 /help \xB7 Ctrl+C quit"
     ] }) })
   ] });
 }
-function SessionPicker({ onPick, onQuit }) {
-  let [sessions, setSessions] = (0, import_react29.useState)(() => listSessions()), [sel, setSelState] = (0, import_react29.useState)(0), selRef = (0, import_react29.useRef)(0), setSel = (f) => {
+function SessionPicker({ onExit }) {
+  let [sessions, setSessions] = (0, import_react30.useState)(() => listSessions()), [sel, setSelState] = (0, import_react30.useState)(0), [out, setOut] = (0, import_react30.useState)(null), [flash, setFlash] = (0, import_react30.useState)(null), { exit } = use_app_default(), { cols } = useTermSize(), selRef = (0, import_react30.useRef)(0), listRef = (0, import_react30.useRef)(sessions);
+  listRef.current = sessions;
+  let setSel = (f) => {
     selRef.current = f(selRef.current), setSelState(selRef.current);
   };
-  return (0, import_react29.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     let t = setInterval(() => setSessions(listSessions()), 3e3);
     return () => clearInterval(t);
-  }, []), use_input_default((ch, key) => {
-    ch === "q" || key.escape ? onQuit() : key.upArrow || ch === "k" ? setSel((s) => Math.max(0, s - 1)) : key.downArrow || ch === "j" ? setSel((s) => Math.min(sessions.length - 1, s + 1)) : key.return && sessions[selRef.current] && onPick(sessions[selRef.current].name);
-  }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { flexDirection: "column", borderStyle: "round", borderColor: ACCENT, paddingX: 1, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B auto-claude \xB7 sessions" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { children: " " }),
-    sessions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, children: "No auto-claude sessions yet. Start one with: auto-claude start <repo> --plan docs/PLAN.md" }) : sessions.map((s, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Box_default, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: i === sel ? ACCENT : void 0, children: i === sel ? "\u276F " : "  " }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { color: s.alive ? "green" : "gray", children: s.alive ? "\u25CF " : "\u25CB " }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { bold: i === sel, children: s.name.padEnd(28) }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Text, { dimColor: !0, children: [
-        s.alive ? "running" : "ended  ",
-        s.updated ? `   last activity ${ago(s.updated)} ago` : ""
-      ] })
-    ] }, s.name)),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { children: " " }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { dimColor: !0, children: "\u2191\u2193 select \xB7 Enter open \xB7 q quit" })
+  }, []);
+  let done = (a) => {
+    onExit(a), exit();
+  }, api = useCommandLine({
+    ctx: { alive: !1 },
+    active: !0,
+    onResult: (r) => {
+      switch (r.kind) {
+        case "flash":
+          setFlash(r.text ? { text: r.text, tone: r.tone } : null);
+          return;
+        case "reload":
+          setFlash({ text: r.text, tone: "ok" });
+          return;
+        case "output":
+          setOut({ title: r.title, lines: r.lines, tone: r.tone }), setSessions(listSessions());
+          return;
+        case "tab":
+          setFlash({ text: "Open a run first (Enter on a run, or /open <name>).", tone: "warn" });
+          return;
+        case "quit":
+          return done({ kind: "quit" });
+        case "pick":
+          return;
+        case "open":
+        case "attach":
+          return done({ kind: r.kind, session: r.session });
+        case "run":
+          return done({ kind: "run", args: r.args });
+        default:
+          return;
+      }
+    },
+    onQuit: () => done({ kind: "quit" }),
+    onNav: (_ch, key, empty) => {
+      let list = listRef.current;
+      key.escape ? out ? setOut(null) : done({ kind: "quit" }) : key.upArrow ? setSel((s) => Math.max(0, s - 1)) : key.downArrow ? setSel((s) => Math.min(list.length - 1, s + 1)) : key.return && empty && list[selRef.current] && done({ kind: "open", session: list[selRef.current].name });
+    }
+  });
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", width: cols, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", borderStyle: "round", borderColor: ACCENT, paddingX: 1, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B auto-claude \xB7 runs" }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { children: " " }),
+      sessions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: "No runs yet. Start one here with /start --plan docs/PLAN.md (in a project folder), or /init <dir> for a new project." }) : sessions.map((s, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: i === sel ? ACCENT : void 0, children: i === sel ? "\u276F " : "  " }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: s.alive ? "green" : "gray", children: s.alive ? "\u25CF " : "\u25CB " }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: i === sel, children: s.name.padEnd(28) }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { dimColor: !0, children: [
+          s.alive ? "running" : "ended  ",
+          s.updated ? `   last activity ${ago(s.updated)} ago` : ""
+        ] })
+      ] }, s.name)),
+      out ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", marginTop: 1, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { bold: !0, color: out.tone === "bad" ? "red" : ACCENT, children: [
+          out.title,
+          " ",
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: "(Esc closes)" })
+        ] }),
+        out.lines.slice(-30).map((l, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { wrap: "truncate-end", children: colorLogLine(l) || " " }, i))
+      ] }) : null
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(CommandMenu, { api, width: cols }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(PromptBox, { api, width: cols, placeholder: "/start --plan docs/PLAN.md \xB7 /init <dir> \xB7 /doctor \xB7 /help" }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { paddingX: 1, children: flash ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: flash.tone ? FLASH_COLOR[flash.tone] : "yellow", children: flash.text }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: "\u2191\u2193 select \xB7 Enter open \xB7 / commands \xB7 Esc or Ctrl+C quit" }) })
   ] });
 }
 function useTermSize() {
-  let { stdout } = use_stdout_default(), [size, setSize] = (0, import_react29.useState)({ cols: stdout.columns || 100, rows: stdout.rows || 30 });
-  return (0, import_react29.useEffect)(() => {
+  let { stdout } = use_stdout_default(), [size, setSize] = (0, import_react30.useState)({ cols: stdout.columns || 100, rows: stdout.rows || 30 });
+  return (0, import_react30.useEffect)(() => {
     let onResize = () => setSize({ cols: stdout.columns || 100, rows: stdout.rows || 30 });
     return stdout.on("resize", onResize), () => {
       stdout.off("resize", onResize);
@@ -16752,20 +17211,29 @@ function useTermSize() {
 }
 
 // src/main.tsx
-var import_jsx_runtime2 = __toESM(require_jsx_runtime(), 1), VERSION = "0.1.0", HELP = `auto-claude ui [name] [options]
+import { existsSync as existsSync3 } from "node:fs";
+import { join as join3 } from "node:path";
+var import_jsx_runtime3 = __toESM(require_jsx_runtime(), 1), VERSION = "0.2.0", HELP = `auto-claude ui [name] [options]
 
-Opens a dashboard for an auto-claude session: status bar (checks, reviewers, push/CI, watchdog,
-blocks) and tabs for the live Claude pane and the logs. Without a name it opens the only running
-session, or a session picker.
+Opens a dashboard for an auto-claude run: status bar (checks, reviewers, push/CI, watchdog, blocks),
+tabs for the live Claude pane and the logs, and a prompt. Without a name it opens the only running
+run, or a list of runs.
+
+Type a message and press Enter to send it to Claude. Commands start with / (a menu completes them):
+  /reviewer agy,codex   /reviewer 2 codex   /reviewer none     set the second reviewers
+  /auto-push on|off                                        push + CI after checks and review
+  /stop  /stop after-milestone   /goal <condition>   /send /compact   /attach
+  /start --plan docs/PLAN.md   /init <dir>   /sessions   /status   /settings   /doctor   /help   /quit
 
 Options:
   --tab <claude|checks|review|push|watchdog|notes>   tab to start on
+  --exec "/command"              run one slash command against the run and print the result
   --once [--cols N] [--rows N]   print one frame and exit (no keyboard, for scripts and tests)
   --status                       print the status as plain text and exit
   --version, --help
 
-Keys: 1-6 / Tab switch tabs, \u2191\u2193 PgUp/PgDn g/G scroll, i type a message for Claude,
-      a attach to the tmux session (detach with Ctrl+B, D to come back), s sessions, q quit`;
+Keys: Tab / Shift+Tab switch tabs (complete in the menu), \u2190/\u2192 on an empty line too, \u2191\u2193 PgUp/PgDn scroll,
+      End follow, Esc clear / close, Ctrl+P/N history, Ctrl+C clear the line, then quit`;
 function parseArgs(argv) {
   let a = { tab: "claude", once: !1, status: !1 };
   for (let i = 0; i < argv.length; i++) {
@@ -16782,7 +17250,7 @@ function parseArgs(argv) {
     else if (v === "--tab") {
       let t = next();
       TABS.some((x) => x.id === t) || fail(`unknown tab: ${t}`), a.tab = t;
-    } else v === "--cols" ? a.cols = Number(next()) : v === "--rows" ? a.rows = Number(next()) : v.startsWith("-") ? fail(`unknown option: ${v}`) : a.session ? fail(`unexpected argument: ${v}`) : a.session = sessionOf(v);
+    } else v === "--exec" ? a.exec = next() : v === "--cols" ? a.cols = Number(next()) : v === "--rows" ? a.rows = Number(next()) : v.startsWith("-") ? fail(`unknown option: ${v}`) : a.session ? fail(`unexpected argument: ${v}`) : a.session = sessionOf(v);
   }
   return a;
 }
@@ -16812,18 +17280,8 @@ function plainStatus(session) {
 `);
 }
 function Screen({ session, tab: tab2, onNext }) {
-  let { cols, rows } = useTermSize(), { exit } = use_app_default(), [picked] = (0, import_react30.useState)(session);
-  return picked ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Dashboard, { session: picked, cols, rows, initialTab: tab2, onExit: onNext }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-    SessionPicker,
-    {
-      onPick: (s) => {
-        onNext({ kind: "open", session: s }), exit();
-      },
-      onQuit: () => {
-        onNext({ kind: "quit" }), exit();
-      }
-    }
-  );
+  let { cols, rows } = useTermSize();
+  return session ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Dashboard, { session, cols, rows, initialTab: tab2, onExit: onNext }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(SessionPicker, { onExit: onNext });
 }
 var ALT_ON = "\x1B[?1049h\x1B[H", ALT_OFF = "\x1B[?1049l";
 function giveBackSizes() {
@@ -16838,8 +17296,8 @@ async function interactive(args2) {
     giveBackSizes(), process.stdout.write(ALT_OFF);
   }); ; ) {
     let next = { kind: "quit" };
-    process.stdout.write(ALT_ON), await render_default(/* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Screen, { session, tab: tab2, onNext: (n2) => next = n2 }), {
-      exitOnCtrlC: !0
+    process.stdout.write(ALT_ON), await render_default(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Screen, { session, tab: tab2, onNext: (n2) => next = n2 }), {
+      exitOnCtrlC: !1
     }).waitUntilExit(), process.stdout.write(ALT_OFF);
     let n = next;
     if (n.kind === "quit") break;
@@ -16848,19 +17306,50 @@ async function interactive(args2) {
       continue;
     }
     if (n.kind === "open") {
-      session = n.session;
+      session = n.session, tab2 = "claude";
       continue;
     }
-    giveBackSizes(), process.env.TMUX ? spawnSync("tmux", ["switch-client", "-t", n.session], { stdio: "inherit" }) : spawnSync("tmux", ["attach", "-t", n.session], { stdio: "inherit" }), session = n.session, tab2 = "claude";
+    if (giveBackSizes(), n.kind === "run") {
+      let cli2 = process.env.AC_CLI;
+      cli2 && spawnSync2("bash", [cli2, ...n.args], { stdio: "inherit" }), process.stdout.write(`
+Press Enter to go back to the dashboard\u2026 `), spawnSync2("bash", ["-c", "read -r _"], { stdio: "inherit" }), session = n.session;
+      continue;
+    }
+    process.env.TMUX ? spawnSync2("tmux", ["switch-client", "-t", n.session], { stdio: "inherit" }) : spawnSync2("tmux", ["attach", "-t", n.session], { stdio: "inherit" }), session = n.session, tab2 = "claude";
+  }
+}
+function execOnce(line, session) {
+  let s = session;
+  s && !existsSync3(join3(STATE_ROOT, s)) && !tmuxSessions().includes(s) && fail(`no run named ${s}.`);
+  let alive = s ? tmuxSessions().includes(s) : !1, meta = s ? loadMeta(s) : void 0, r = execute(line, { session: s, alive, reviewer: meta?.reviewer, autoPush: meta?.autoPush });
+  switch (r.kind === "confirm" && (r = r.run()), r.kind) {
+    case "flash":
+    case "reload":
+      return r.text && console.log(r.text), r.kind === "flash" && r.tone === "bad" ? 1 : 0;
+    case "output":
+      return console.log(r.lines.join(`
+`)), r.tone === "bad" ? 1 : 0;
+    case "tab":
+      return console.log(`tab: ${r.tab}`), 0;
+    case "open":
+      return console.log(`open: ${r.session}`), 0;
+    case "quit":
+    case "pick":
+      return 0;
+    default:
+      return console.error(`/${line.replace(/^\//, "").split(" ")[0]} needs the interactive dashboard.`), 1;
   }
 }
 var args = parseArgs(process.argv.slice(2));
-if (args.status || args.once) {
+if (args.exec !== void 0) {
+  let code = execOnce(args.exec, args.session ?? defaultSession());
+  await new Promise((r) => setTimeout(r, 700)), process.exit(code);
+} else if (args.status || args.once) {
   let session = args.session ?? defaultSession();
   if (session || fail("several or no sessions found, please give a name."), args.status) console.log(plainStatus(session));
   else {
     let cols = args.cols || process.stdout.columns || 100, rows = args.rows || process.stdout.rows || 30;
-    console.log(render_to_string_default(/* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Dashboard, { session, cols, rows, interactive: !1, initialTab: args.tab }), { columns: cols }));
+    console.log(render_to_string_default(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Dashboard, { session, cols, rows, interactive: !1, initialTab: args.tab }), { columns: cols }));
   }
 } else
   await interactive(args);
