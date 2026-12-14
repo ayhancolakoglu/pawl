@@ -1,0 +1,8 @@
+ Recommended plugin: typescript-lsp
+
+ Install the plugin to get a language server for TypeScript files?
+
+ ❯ 1. Install
+   2. Not now
+
+ Esc to dismiss

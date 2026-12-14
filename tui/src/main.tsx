@@ -5,7 +5,7 @@
 // attached, fit the tmux window to the panel.
 import React from 'react';
 import { render, renderToString } from 'ink';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { Dashboard } from './Dashboard.js';
 import { fittedSessions, type ExitAction } from './exit.js';
 import { SessionPicker } from './SessionPicker.js';
@@ -14,7 +14,7 @@ import { useTermSize } from './useTermSize.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execute } from './commands.js';
-import { STATE_ROOT, listSessions, loadMeta, readStatus, releaseClaudeSize, sessionOf, sessionTarget, tmuxSessions } from './state.js';
+import { STATE_ROOT, setPawlVersion, listSessions, loadMeta, readStatus, releaseClaudeSize, sessionOf, sessionTarget, tmuxSessions } from './state.js';
 
 // The repo's VERSION file (two levels up from both src/main.tsx and dist/pawl-ui.mjs), so a release
 // only bumps that file and never needs a rebuild of dist/.
@@ -25,6 +25,19 @@ const VERSION = (() => {
 		return 'unknown';
 	}
 })();
+setPawlVersion(VERSION);
+
+// Look for a newer pawl release in the background (the CLI does it at most once a day and respects
+// UPDATE_CHECK=0); the status bar shows the result from ~/.pawl/update-check.
+function refreshUpdateCheck(): void {
+	const cli = process.env.AC_CLI;
+	if (!cli) return;
+	try {
+		spawn('bash', [cli, 'update-check', '--quiet'], { stdio: 'ignore', detached: true }).unref();
+	} catch {
+		/* offline or no bash: no notice */
+	}
+}
 
 const HELP = `pawl ui [name] [options]
 
@@ -138,6 +151,7 @@ function giveBackSizes() {
 }
 
 async function interactive(args: Args) {
+	refreshUpdateCheck();
 	if (!process.stdin.isTTY || !process.stdout.isTTY) fail('the UI needs a terminal (use --once or --status in scripts).');
 	let session = args.session ?? defaultSession();
 	let tab = args.tab;

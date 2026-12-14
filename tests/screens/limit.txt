@@ -1,0 +1,5 @@
+● Running the tests…
+
+  Claude usage limit reached. Your limit resets at 5pm (Europe/Berlin).
+
+  /upgrade to increase your usage limit.

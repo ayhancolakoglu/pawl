@@ -1,7 +1,7 @@
 import React from 'react';
 import { Box, Text } from 'ink';
 import { ACCENT } from '../prompt.js';
-import { repoName, type SessionMeta, type Status } from '../state.js';
+import { repoName, updateAvailable, type SessionMeta, type Status } from '../state.js';
 import { ago, hhmm } from './format.js';
 import { Badge, toneColor, type Tone } from './tone.js';
 
@@ -121,6 +121,7 @@ export function StatusBar({ meta, status, activity, now, width }: { meta: Sessio
 	const [vt, vl] = verifyBadge(status);
 	const [pt, pl] = pushBadge(status);
 	const g = status.git;
+	const update = updateAvailable();
 	const hookTone: Tone = status.hookBlocks >= meta.maxHookBlocks ? 'bad' : status.hookBlocks > 0 ? 'warn' : 'ok';
 	return (
 		<Box flexDirection="column" borderStyle="round" borderColor={ACCENT} paddingX={1} width={width}>
@@ -134,6 +135,7 @@ export function StatusBar({ meta, status, activity, now, width }: { meta: Sessio
 				{g.branch ? <Text color="cyan">{` (${g.branch})`}</Text> : null}
 				{g.commits !== undefined ? <Text dimColor>{`  ·  ${g.commits} commit${g.commits === 1 ? '' : 's'} since start`}</Text> : null}
 				{g.dirty ? <Text dimColor>{`  ·  ${g.dirty} changed`}</Text> : null}
+				{update ? <Text color="yellow">{`  ·  pawl ${update} available (pawl update-check)`}</Text> : null}
 			</Box>
 			<Box height={1} overflow="hidden">
 				<Box marginRight={1} flexShrink={0}>

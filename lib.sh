@@ -37,6 +37,7 @@ ac_load_config() {
   HOOK_TIMEOUT="${HOOK_TIMEOUT:-1800}"
   CI_TIMEOUT="${CI_TIMEOUT:-900}"
   AUTO_DISMISS="${AUTO_DISMISS:-1}"
+  UPDATE_CHECK="${UPDATE_CHECK:-1}"
   PERMISSION_MODE="${PERMISSION_MODE:-auto}"
   VERIFY_CMD="${VERIFY_CMD:-}"
   ALLOW_REGEX="${ALLOW_REGEX:-}"
@@ -485,7 +486,22 @@ AC_DIALOG_HARMLESS_RE='[Rr]ecommended (plugin|extension)|[Ii]nstall (the )?(plug
 # shellcheck disable=SC2034
 AC_DIALOG_ANY_RE='Do you want to|Do you trust|one you trust|\(y/n\)|\[Y/n\]|Enter to confirm|Esc to cancel|Esc to (close|dismiss|skip)'
 # shellcheck disable=SC2034
+AC_CONTINUE_RE='Automatic continue stopped|automatic continue.*(stopped|paused)'
+# shellcheck disable=SC2034
 AC_LIMIT_RE='usage limit|limit (reached|will reset)|resets? (at|in) '
+
+# ac_screen_class <screen-text>: what the watchdog sees, in its order: continue, limit, access, harmless,
+# dialog or none (tests/screens/ holds captured screens for each class)
+ac_screen_class() {
+  local t
+  t="$(printf '%s\n' "$1" | tail -n 15)"
+  if grep -Eiq "$AC_CONTINUE_RE" <<<"$1"; then echo continue
+  elif grep -Eiq "$AC_LIMIT_RE" <<<"$t"; then echo limit
+  elif grep -Eq "$AC_DIALOG_ACCESS_RE" <<<"$t"; then echo access
+  elif grep -Eq "$AC_DIALOG_HARMLESS_RE" <<<"$t" && grep -Eiq "$AC_DIALOG_ANY_RE" <<<"$t"; then echo harmless
+  elif grep -Eiq "$AC_DIALOG_ANY_RE" <<<"$t"; then echo dialog
+  else echo none; fi
+}
 
 # ac_limit_reset <screen-text on stdin>: the reset time Claude Code shows for a usage limit, or nothing
 ac_limit_reset() {
@@ -494,3 +510,151 @@ ac_limit_reset() {
 
 # ac_set_run_state <state-dir> <state> [detail]: working | waiting | limit | finished | stopped | crashed
 ac_set_run_state() { printf '%s\t%s\t%s\n' "$2" "$(ac_now)" "${3:-}" > "$1/run-state"; }
+
+# ---------------------------------------------------------------------------------------------------
+# Config validation: every settings file is checked line by line, with the file and line in each error.
+# ---------------------------------------------------------------------------------------------------
+AC_INT_KEYS="WATCHDOG_INTERVAL STALL_MINUTES MAX_HOOK_BLOCKS MAX_REVIEW_BLOCKS REVIEW_TIMEOUT HOOK_TIMEOUT CI_TIMEOUT"
+AC_BOOL_KEYS="AUTO_PUSH AUTO_DISMISS PERMIT_INSTALL PERMIT_NETWORK UPDATE_CHECK"
+AC_REGEX_KEYS="ALLOW_REGEX FORBIDDEN_REGEX PROTECTED_REGEX"
+AC_TEXT_KEYS="NTFY_TOPIC VERIFY_CMD PERMIT_COMMANDS DENY_PATHS PERMS_ASKED"
+AC_PERMISSION_MODES="default acceptEdits plan auto dontAsk bypassPermissions"
+
+# ac_check_value <KEY> <value>: prints the problem with one setting, or nothing
+ac_check_value() {
+  local k="$1" v="$2" rc
+  case " $AC_INT_KEYS " in *" $k "*)
+    case "$v" in ''|*[!0-9]*) echo "must be a whole number (seconds/minutes/count), got \"$v\"" ;;
+      *) [ "$v" -gt 0 ] 2>/dev/null || echo "must be greater than 0" ;; esac
+    return 0 ;; esac
+  case " $AC_BOOL_KEYS " in *" $k "*)
+    case "$v" in 0|1) ;; *) echo "must be 1 or 0, got \"$v\"" ;; esac; return 0 ;; esac
+  case " $AC_REGEX_KEYS " in *" $k "*)
+    [ -z "$v" ] && return 0
+    rc=0; printf '' | grep -Eq -- "$v" 2>/dev/null || rc=$?
+    [ "$rc" -le 1 ] || echo "is not a valid regular expression (grep -E)"
+    return 0 ;; esac
+  case "$k" in
+    REVIEWER) ac_reviewer_canon "$v" >/dev/null 2>&1 || echo "unknown reviewer \"$v\" (use agy, codex, both, none or a list such as agy,codex)" ;;
+    PERMISSION_MODE) case " $AC_PERMISSION_MODES " in *" $v "*) ;; *) echo "unknown mode \"$v\" (Claude Code knows: $AC_PERMISSION_MODES)" ;; esac ;;
+    PROTECTED_MODE) case "$v" in block|report|off) ;; *) echo "must be block, report or off, got \"$v\"" ;; esac ;;
+    *) case " $AC_TEXT_KEYS " in *" $k "*) ;; *) echo "unknown setting (typo?)" ;; esac ;;
+  esac
+}
+
+# ac_check_config_file <file>: prints "file:line: KEY problem" for each bad line; fails if there was an
+# error (an unknown key is only a warning)
+ac_check_config_file() {
+  local file="$1" line n=0 key val msg bad=0
+  [ -f "$file" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line="${line#"${line%%[![:space:]]*}"}"; line="${line#export }"
+    case "$line" in ''|\#*) continue ;; esac
+    case "$line" in [A-Z_]*=*) ;; *) continue ;; esac
+    key="${line%%=*}"; val="${line#*=}"
+    case "$val" in \"*\"*) val="${val#\"}"; val="${val%%\"*}" ;; \'*\'*) val="${val#\'}"; val="${val%%\'*}" ;; *) val="${val%% \#*}" ;; esac
+    msg="$(ac_check_value "$key" "$val")"
+    case "$msg" in
+      '') ;;
+      "unknown setting"*) echo "$file:$n: $key $msg, ignored (warning)" ;;  # a warning, not an error
+      *) echo "$file:$n: $key $msg"; bad=1 ;;
+    esac
+  done < "$file"
+  [ "$bad" -eq 0 ]
+}
+
+# ac_check_config [repo]: checks config.env, ~/.pawl/repos/<folder>.env and <repo>/.pawl.env
+ac_check_config() {
+  local bad=0
+  ac_check_config_file "$AC_HOME/config.env" || bad=1
+  if [ -n "${1:-}" ]; then
+    ac_check_config_file "$(ac_repo_env_file "$1")" || bad=1
+    ac_check_config_file "$(ac_repo_settings_file "$1")" || bad=1
+  fi
+  [ "$bad" -eq 0 ]
+}
+
+# ---------------------------------------------------------------------------------------------------
+# Claude Code version: pawl needs /goal (2.1.139), --settings and --permission-mode auto.
+# ---------------------------------------------------------------------------------------------------
+# shellcheck disable=SC2034  # used by cli/doctor.sh and cli/start.sh
+AC_CLAUDE_MIN_VERSION="2.1.139"
+
+# ac_version_ge <a> <b>: true if version a >= b (numeric, dot-separated, a leading "v" ignored)
+ac_version_ge() {
+  local a="${1#v}" b="${2#v}" i x y
+  a="${a%%[!0-9.]*}"; b="${b%%[!0-9.]*}"
+  for i in 1 2 3 4; do
+    x="$(printf '%s' "$a" | cut -d. -f"$i")"; y="$(printf '%s' "$b" | cut -d. -f"$i")"
+    x="${x:-0}"; y="${y:-0}"
+    [ "$x" -gt "$y" ] 2>/dev/null && return 0
+    [ "$x" -lt "$y" ] 2>/dev/null && return 1
+  done
+  return 0
+}
+
+# ac_claude_version: the installed Claude Code version ("2.1.346"), or nothing
+# (AC_CLAUDE_VERSION overrides it, for tests with a fake claude)
+ac_claude_version() {
+  if [ -n "${AC_CLAUDE_VERSION:-}" ]; then echo "$AC_CLAUDE_VERSION"; return 0; fi
+  claude --version </dev/null 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1
+}
+
+# ---------------------------------------------------------------------------------------------------
+# Housekeeping: logs that grow with every stop are cut back to their newest part.
+# ---------------------------------------------------------------------------------------------------
+AC_LOG_MAX_BYTES="${AC_LOG_MAX_BYTES:-1048576}"
+
+# ac_cap_log <file> [max-bytes]: keeps the newest half when the file is bigger than max-bytes
+ac_cap_log() {
+  local f="$1" max="${2:-$AC_LOG_MAX_BYTES}" size
+  [ -f "$f" ] || return 0
+  size="$(wc -c < "$f" | tr -d ' ')"
+  [ "$size" -gt "$max" ] 2>/dev/null || return 0
+  { echo "[... older lines removed by pawl, log kept below $max bytes ...]"; tail -c $((max / 2)) "$f" | sed '1d'; } > "$f.cap.$$" \
+    && cat "$f.cap.$$" > "$f"; rm -f "$f.cap.$$"
+}
+
+# ac_run_for_repo <repo> [except-session]: the running pawl session that works in this repo, if any
+ac_run_for_repo() {
+  local repo="$1" except="${2:-}" s r
+  for s in $(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep -E '^(pawl|ac)-' || true); do
+    [ "$s" = "$except" ] && continue
+    r="$(cat "$AC_STATE_ROOT/$s/repo" 2>/dev/null || true)"
+    if [ -n "$r" ] && [ "$r" = "$repo" ]; then echo "$s"; return 0; fi
+  done
+  return 1
+}
+
+# ---------------------------------------------------------------------------------------------------
+# Update notice: at most once a day, ask GitHub for the newest release (UPDATE_CHECK=0 turns it off).
+# Only the public releases list is fetched; nothing about you or your runs is sent.
+# ---------------------------------------------------------------------------------------------------
+AC_GITHUB_REPO="ayhancolakoglu/pawl"
+AC_UPDATE_FILE="$AC_HOME/update-check"
+
+# ac_update_refresh [--force]: refreshes $AC_UPDATE_FILE ("<epoch>\t<latest-version>") when older than a day
+ac_update_refresh() {
+  local now last latest
+  [ "${UPDATE_CHECK:-1}" = "1" ] || return 0
+  now="$(date +%s)"
+  last="$(cut -f1 "$AC_UPDATE_FILE" 2>/dev/null || echo 0)"
+  if [ "${1:-}" != "--force" ] && [ $((now - ${last:-0})) -lt 86400 ] 2>/dev/null; then return 0; fi
+  command -v curl >/dev/null 2>&1 || return 0
+  latest="$(curl -fsSL --max-time 5 -H 'Accept: application/vnd.github+json' \
+      "https://api.github.com/repos/$AC_GITHUB_REPO/releases?per_page=10" 2>/dev/null \
+    | perl -MJSON::PP -e 'local $/; my $r = eval { decode_json(<STDIN>) } || []; for (@$r) { next if $_->{draft}; print $_->{tag_name}; last }' 2>/dev/null)" || latest=""
+  mkdir -p "$AC_HOME"
+  if [ -n "$latest" ]; then printf '%s\t%s\n' "$now" "${latest#v}" > "$AC_UPDATE_FILE"
+  else printf '%s\t%s\n' "$now" "$(cut -f2 "$AC_UPDATE_FILE" 2>/dev/null)" > "$AC_UPDATE_FILE"; fi
+}
+
+# ac_update_available: prints the newer version if the last check found one, else nothing
+ac_update_available() {
+  local latest
+  [ "${UPDATE_CHECK:-1}" = "1" ] || return 0
+  latest="$(cut -f2 "$AC_UPDATE_FILE" 2>/dev/null || true)"
+  [ -n "$latest" ] && [ "$AC_VERSION" != unknown ] || return 0
+  if ! ac_version_ge "$AC_VERSION" "$latest"; then echo "$latest"; fi
+}

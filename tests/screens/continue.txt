@@ -1,0 +1,5 @@
+● Implemented the parser.
+
+  Automatic continue stopped after 3 turns. Send a message to continue.
+
+❯ 

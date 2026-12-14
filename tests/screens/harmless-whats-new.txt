@@ -1,0 +1,6 @@
+ What's new in Claude Code 2.1.350
+
+ • Faster startup
+ • New /goal options
+
+ Esc to close

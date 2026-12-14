@@ -45,6 +45,7 @@ cmd_status() {
     [ -f "$sd/notes/assumptions.md" ] && echo "    Assumptions log: $sd/notes/assumptions.md"
   done
   [ "$any" -eq 1 ] || echo "No pawl run is active. Start one with: pawl start --plan docs/PLAN.md"
+  update_notice
 }
 
 cmd_send() {

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Robustness and housekeeping** (roadmap block 4):
+  - `pawl config --check [repo]` checks every settings file and names file and line of each mistake;
+    `start` refuses to run with one, `doctor` shows it.
+  - `doctor` checks the Claude Code version (2.1.139 or newer, for `/goal`); `start` refuses an older one.
+  - The watchdog's screen patterns live in `lib.sh` and are tested against captured screens in
+    `tests/screens/`.
+  - `pawl clean [--older-than 30d] [--dry-run]` removes the state of runs that ended long ago. The
+    watchdog keeps its logs and `review.log` below 1 MB. A run name used before for another repo moves
+    the old state aside and says so.
+  - A second run on a repo that already has one is refused (they would share the working tree).
+- **Update notice**: pawl looks for a newer release at most once a day and says so in the dashboard,
+  `doctor`, `status` and `version`; `pawl update-check` checks now. `UPDATE_CHECK=0` turns it off.
+
 ## [0.4.0](https://github.com/ayhancolakoglu/pawl/compare/v0.3.0...v0.4.0) (2026-12-14)
 
 ### Highlights

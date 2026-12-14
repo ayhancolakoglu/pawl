@@ -30,6 +30,18 @@ cmd_start() {
   fi
   if [ -n "$push" ]; then export AC_AUTO_PUSH="$push"; fi
   ac_load_repo_env "$repo"
+  local cfg_errors
+  if ! cfg_errors="$(ac_check_config "$repo")"; then
+    printf '%s\n' "$cfg_errors" >&2
+    die "fix these settings first (check again with: pawl config --check $(printf '%q' "$repo"))."
+  fi
+  [ -z "$cfg_errors" ] || printf '%s\n' "$cfg_errors" >&2
+  if command -v claude >/dev/null 2>&1; then
+    local cv; cv="$(ac_claude_version)"
+    if [ -n "$cv" ] && ! ac_version_ge "$cv" "$AC_CLAUDE_MIN_VERSION"; then
+      die "Claude Code $cv is too old: pawl needs $AC_CLAUDE_MIN_VERSION or newer (/goal). Update with: claude update"
+    fi
+  fi
   if [ -n "$plan" ]; then
     case "$plan" in /*) [ -f "$plan" ] || die "plan not found: $plan" ;; *) [ -f "$repo/$plan" ] || die "plan not found: $repo/$plan" ;; esac
   fi
@@ -46,6 +58,18 @@ cmd_start() {
   sd="$AC_STATE_ROOT/$s"
   if tmux has-session -t "=$s" 2>/dev/null; then die "session $s is already running. Use 'pawl attach $s' or 'pawl stop $s'."; fi
   if tmux has-session -t "=ac-$n" 2>/dev/null; then die "session ac-$n (from before the rename) is still running. Use 'pawl attach ac-$n' or 'pawl stop ac-$n'."; fi
+  # Two runs in one working tree would edit and commit over each other
+  local other
+  if other="$(ac_run_for_repo "$repo")"; then
+    die "run $other already works in $repo. Two runs on one repo would share its working tree. Stop it first (pawl stop $other), or start the second run in a separate clone or git worktree."
+  fi
+  # A name used before for another repo: say so, its old state is reset below
+  local prev; prev="$(cat "$sd/repo" 2>/dev/null || true)"
+  if [ -n "$prev" ] && [ "$prev" != "$repo" ]; then
+    local keep_dir; keep_dir="$sd.before-$(date +%Y%m%d-%H%M%S)"
+    mv "$sd" "$keep_dir"
+    echo "Note: the name $s was used before for $prev. Its old state (logs, review, notes) moved to $keep_dir ('pawl clean' removes it later)."
+  fi
   mkdir -p "$sd"
   # Permissions: asked once per repo before the autonomous part (in a terminal), saved in
   # ~/.pawl/repos/<folder>.env, then frozen with the rest of that file below.
@@ -139,6 +163,8 @@ EOF
   root="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || echo "$repo")"
   claude_trusted "$root" || handle_trust "$s" "$sd" "$root" "$trust"
 
+  # look for a newer pawl release in the background (at most once a day; UPDATE_CHECK=0 turns it off)
+  ( ac_update_refresh >/dev/null 2>&1 & ) 2>/dev/null || true
   bash "$HERE/notify.sh" "pawl started" "$s: $(basename "$repo")" || true
   echo "Started: $s  (repo: $repo)"
   echo "  Goal:      /goal $goal_text"

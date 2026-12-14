@@ -93,7 +93,7 @@ unchecked.
 - Run end states are explicit everywhere (dashboard, `status`, notification): working, waiting for you,
   limit reached, looks finished, stopped, crashed (claude exited).
 
-### 4. Robustness and housekeeping
+### 4. Robustness and housekeeping ✓ done
 
 - **Config validation**: `pawl config --check` and a check at `start` (numbers are numbers,
   `PERMISSION_MODE` is one Claude Code knows, regexes compile, reviewers exist). Clear errors with the
@@ -104,6 +104,8 @@ unchecked.
 - **State housekeeping**: `pawl clean [--older-than 30d]` for ended runs, size caps for logs
   (`review.log`, `watchdog.out`), and a clear message when a session name is reused.
 - **Two runs on one repo** are refused with a clear message (today they would share the working tree).
+- **Update notice** (added by request): a newer GitHub release is shown in the dashboard and `doctor`,
+  checked at most once a day (`UPDATE_CHECK=0` turns it off).
 
 ### 5. Linux on par with macOS
 

@@ -19,7 +19,7 @@ onoff() { if [ "${1:-0}" = "1" ]; then echo on; else echo off; fi; }
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' is missing. $2"; }
 
 # The commands live in cli/ (one file per area); the dispatcher is at the end of this file.
-for pawl_mod in help sessions start permissions watch settings stop doctor init; do
+for pawl_mod in help sessions start permissions watch settings stop doctor init housekeeping; do
   # shellcheck disable=SC1090
   . "$HERE/cli/$pawl_mod.sh"
 done
@@ -45,12 +45,14 @@ case "$1" in
   allow-protected|allow) shift; cmd_allow_protected "$@" ;;
   permissions|perms) shift; cmd_permissions "$@" ;;
   set) shift; cmd_set "$@" ;;
-  config|settings) cmd_config ;;
+  config|settings) shift; cmd_config "$@" ;;
   test-notify) bash "$HERE/notify.sh" "pawl test" "If you can read this, notifications work." && echo "Test notification sent (desktop$([ -n "$NTFY_TOPIC" ] && echo ' + ntfy'))." ;;
   ntfy-topic)
     if [ -n "$NTFY_TOPIC" ]; then echo "Subscribe to this topic in the ntfy app: $NTFY_TOPIC  (server ntfy.sh)"; else echo "No NTFY_TOPIC set in $AC_HOME/config.env."; fi ;;
   doctor) cmd_doctor ;;
-  version|-v|--version) echo "pawl $AC_VERSION" ;;
+  clean) shift; cmd_clean "$@" ;;
+  update-check) shift; cmd_update_check "$@" ;;
+  version|-v|--version) echo "pawl $AC_VERSION"; update_notice ;;
   help|-h|--help) if [ -n "${2:-}" ]; then help_for "$2"; else usage; fi ;;
   *) echo "Unknown command: $1" >&2; echo "Run 'pawl help' for the list of commands." >&2; exit 1 ;;
 esac
