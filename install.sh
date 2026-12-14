@@ -26,7 +26,7 @@ esac
 # Before the rename everything lived in ~/.auto-claude. Move it to ~/.pawl (and leave a link behind),
 # unless a run from that time is still active: its hook still points at the old folder.
 if [ "$AC_HOME" = "$HOME/.pawl" ] && [ -d "$LEGACY" ] && [ ! -L "$LEGACY" ] && [ ! -e "$AC_HOME" ]; then
-  if command -v tmux >/dev/null 2>&1 && tmux list-sessions -F '#{session_name}' 2>/dev/null | grep -q '^ac-'; then
+  if command -v tmux >/dev/null 2>&1 && grep -q '^ac-' < <(tmux list-sessions -F '#{session_name}' 2>/dev/null); then
     AC_HOME="$LEGACY"
     echo "Note: a run from before the rename is active, so settings stay in $LEGACY for now."
     echo "      Run ./install.sh again after it has ended to move them to ~/.pawl."

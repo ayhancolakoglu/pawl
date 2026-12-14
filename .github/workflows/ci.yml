@@ -37,8 +37,15 @@ jobs:
   lint:
     name: ShellCheck
     runs-on: ubuntu-latest
+    env:
+      SHELLCHECK_VERSION: "0.12.0"   # pinned, so CI and your machine report the same; keep in step with CONTRIBUTING.md
     steps:
       - uses: actions/checkout@v4
+      - name: Install ShellCheck ${{ env.SHELLCHECK_VERSION }}
+        run: |
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}" >> "$GITHUB_PATH"
+      - run: shellcheck --version
       - name: shellcheck
         run: shellcheck -S warning -s bash pawl auto-claude lib.sh notify.sh notify-hook.sh verify.sh stop-hook.sh review.sh watchdog.sh install.sh cli/*.sh scripts/*.sh tests/tooling.sh
       - name: Tooling tests (commit message check, CHANGELOG helpers, version source)

@@ -183,7 +183,7 @@ handle_trust() {
   local s="$1" sd="$2" root="$3" flag="$4" pane ans=""
   for _ in $(seq 1 "${AC_TRUST_WAIT:-15}"); do
     pane="$(tmux capture-pane -p -t "=$s:" 2>/dev/null || true)"
-    if printf '%s' "$pane" | grep -Eiq 'Do you trust|trust (the files in )?this folder'; then break; fi
+    if grep -Eiq 'Do you trust|trust (the files in )?this folder' <<<"$pane"; then break; fi
     pane=""
     sleep 1
   done
@@ -213,7 +213,7 @@ handle_trust() {
 leave_key() {
   local cur
   cur="$(tmux list-keys -T root C-q 2>/dev/null || true)"
-  if [ -z "$cur" ] || printf '%s' "$cur" | grep -q 'pawl-'; then
+  if [ -z "$cur" ] || grep -q 'pawl-' <<<"$cur"; then
     tmux bind-key -n C-q if-shell -F '#{||:#{m:pawl-*,#{session_name}},#{m:ac-*,#{session_name}}}' \
       'detach-client' 'send-keys C-q' 2>/dev/null || true
     tmux set-option -t "=$1:" status-right " Ctrl+Q leaves (the run keeps going) " 2>/dev/null || true

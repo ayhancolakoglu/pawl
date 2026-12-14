@@ -52,7 +52,7 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
 
   # 1) Automatic continuation stopped -> send a continuation prompt
   #    (not after "pawl stop --after-milestone": then Claude should stop after this milestone)
-  if [ ! -f "$SDIR/stop-requested" ] && printf '%s' "$pane" | grep -Eiq 'Automatic continue stopped|automatic continue.*(stopped|paused)'; then
+  if [ ! -f "$SDIR/stop-requested" ] && grep -Eiq 'Automatic continue stopped|automatic continue.*(stopped|paused)' <<<"$pane"; then
     if [ $((now - last_cont)) -ge "$COOLDOWN" ]; then
       tmux send-keys -t "=$SESS:" -l "$CONTINUE_PROMPT"
       sleep 1
@@ -64,7 +64,7 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
   fi
 
   # 2) Usage limit: say right away when it resets (once per reset time)
-  if printf '%s' "$tail15" | grep -Eiq "$AC_LIMIT_RE"; then
+  if grep -Eiq "$AC_LIMIT_RE" <<<"$tail15"; then
     reset="$(printf '%s' "$tail15" | ac_limit_reset)"
     state limit "${reset:-reset time not shown}"
     if [ "$limit_sent" != "${reset:-?}" ]; then
@@ -73,7 +73,7 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
       notify "pawl: usage limit ($NAME)" "Claude's usage limit is reached${reset:+ ($reset)}. The run waits and goes on after the reset; nothing to do."
     fi
   # 3) Dialogs: access questions are never answered, harmless ones are closed (AUTO_DISMISS=1)
-  elif printf '%s' "$tail15" | grep -Eq "$AC_DIALOG_ACCESS_RE"; then
+  elif grep -Eq "$AC_DIALOG_ACCESS_RE" <<<"$tail15"; then
     q="$(question_of "$pane")"
     state waiting "${q:-a permission question}"
     if [ "$q_sent" -eq 0 ]; then
@@ -85,8 +85,8 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
       fi
     fi
   # (only once the screen stood still for a whole round, so Esc never interrupts Claude at work)
-  elif [ "$idle" -ge "$WATCHDOG_INTERVAL" ] && printf '%s' "$tail15" | grep -Eq "$AC_DIALOG_HARMLESS_RE" \
-       && printf '%s' "$tail15" | grep -Eiq "$AC_DIALOG_ANY_RE"; then
+  elif [ "$idle" -ge "$WATCHDOG_INTERVAL" ] && grep -Eq "$AC_DIALOG_HARMLESS_RE" <<<"$tail15" \
+       && grep -Eiq "$AC_DIALOG_ANY_RE" <<<"$tail15"; then
     q="$(printf '%s\n' "$tail15" | grep -Eo "$AC_DIALOG_HARMLESS_RE" | head -n 1)"
     if [ "${AUTO_DISMISS:-1}" = "1" ]; then
       tmux send-keys -t "=$SESS:" Escape
@@ -102,7 +102,7 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
       notify "pawl: needs you ($NAME)" "A dialog in Claude Code blocks the run: $q. Close it in the dashboard: pawl ui $SESS"
     fi
   # 4) Any other question on screen that does not go away
-  elif [ "$q_sent" -eq 0 ] && [ "$idle" -ge "$WATCHDOG_INTERVAL" ] && printf '%s' "$tail15" | grep -Eiq "$AC_DIALOG_ANY_RE"; then
+  elif [ "$q_sent" -eq 0 ] && [ "$idle" -ge "$WATCHDOG_INTERVAL" ] && grep -Eiq "$AC_DIALOG_ANY_RE" <<<"$tail15"; then
     q_sent=1; q="$(question_of "$pane")"
     state waiting "${q:-input}"
     wlog "Open prompt detected: ${q:-?}"

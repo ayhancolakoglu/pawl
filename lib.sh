@@ -280,8 +280,8 @@ _ac_check_sections() {
 # check config (e.g. a pytest.ini next to pyproject.toml, which wins over it) blocks too; in a fresh
 # project (pawl init) creating the first configs is ordinary work and is only reported.
 _ac_base_has_checks() {
-  git ls-tree -r --name-only "$1" 2>/dev/null \
-    | grep -Eq "$AC_CHECK_CONFIG_RE|$AC_TEST_RE|(^|/)(package\.json|pyproject\.toml|setup\.cfg|Cargo\.toml)\$"
+  grep -Eq "$AC_CHECK_CONFIG_RE|$AC_TEST_RE|(^|/)(package\.json|pyproject\.toml|setup\.cfg|Cargo\.toml)\$" \
+    < <(git ls-tree -r --name-only "$1" 2>/dev/null)
 }
 
 # ac_protected_scan <state-dir>: run inside the repo. Prints one line per protected change:
@@ -301,14 +301,14 @@ ac_protected_scan() {
     [ -n "$p" ] || continue
     old_exists=0; git cat-file -e "$base:$p" 2>/dev/null && old_exists=1
     if [ "$st" = "D" ] || [ ! -e "$p" ]; then id="deleted"; else id="$(ac_sha < "$p" | cut -d' ' -f1)"; fi
-    if printf '%s\n' "$p" | grep -Eq "$AC_AGENT_CONFIG_RE"; then
+    if grep -Eq "$AC_AGENT_CONFIG_RE" <<<"$p"; then
       printf 'block\tagent-config\t%s\t%s\n' "$p" "$id"
-    elif { [ -n "$extra_re" ] && printf '%s\n' "$p" | grep -Eq "$extra_re"; } \
-         || printf '%s\n' "$p" | grep -Eq "$AC_CHECK_CONFIG_RE"; then
+    elif { [ -n "$extra_re" ] && grep -Eq "$extra_re" <<<"$p"; } \
+         || grep -Eq "$AC_CHECK_CONFIG_RE" <<<"$p"; then
       if [ "$old_exists" -eq 1 ]; then printf 'block\tcheck-config\t%s\t%s\n' "$p" "$id"
       elif [ "$had_checks" -eq 1 ]; then printf 'block\tnew-check-config\t%s\t%s\n' "$p" "$id"
       else printf 'report\tnew-check-config\t%s\t%s\n' "$p" "$id"; fi
-    elif printf '%s\n' "$p" | grep -Eq '(^|/)(package\.json|pyproject\.toml|setup\.cfg|Cargo\.toml)$'; then
+    elif grep -Eq '(^|/)(package\.json|pyproject\.toml|setup\.cfg|Cargo\.toml)$' <<<"$p"; then
       if [ "$old_exists" -eq 1 ]; then
         before="$(git show "$base:$p" 2>/dev/null | _ac_check_sections "$p")"
         after="$( { [ "$id" != deleted ] && cat "$p"; } 2>/dev/null | _ac_check_sections "$p")"
@@ -316,7 +316,7 @@ ac_protected_scan() {
         # does not need a new approval, changing the check settings again does.
         [ "$before" = "$after" ] || printf 'block\tcheck-settings\t%s\t%s\n' "$p" "$(printf '%s' "$after" | ac_sha | cut -d' ' -f1)"
       fi
-    elif printf '%s\n' "$p" | grep -Eq "$AC_TEST_RE"; then
+    elif grep -Eq "$AC_TEST_RE" <<<"$p"; then
       if [ "$id" = "deleted" ]; then
         [ "$old_exists" -eq 1 ] && printf 'block\tdeleted-test\t%s\t%s\n' "$p" "$id"
         continue

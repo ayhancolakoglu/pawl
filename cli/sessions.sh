@@ -24,7 +24,7 @@ pick_session() { # optional name; otherwise the only running session
 watchdog_pid_alive() { # <state-dir>
   local p
   p="$(cat "$1/watchdog.pid" 2>/dev/null || true)"
-  [ -n "$p" ] && kill -0 "$p" 2>/dev/null && ps -p "$p" -o command= 2>/dev/null | grep -q 'watchdog.sh'
+  [ -n "$p" ] && kill -0 "$p" 2>/dev/null && grep -q 'watchdog.sh' < <(ps -p "$p" -o command= 2>/dev/null)
 }
 
 session_repo() { # <session>: the repo of a run

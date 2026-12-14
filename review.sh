@@ -36,7 +36,7 @@ FORBIDDEN_RE='(^|/)\.env(\.[^/]*)?$|\.(pem|key)$|(^|/)id_rsa[^/]*$|(^|/)credenti
 if [ -n "$FORBIDDEN_REGEX" ]; then FORBIDDEN_RE="$FORBIDDEN_RE|$FORBIDDEN_REGEX"; fi
 ALLOW_RE='(^|/)\.env\.(example|sample|template)$'
 if [ -n "$ALLOW_REGEX" ]; then ALLOW_RE="$ALLOW_RE|$ALLOW_REGEX"; fi
-is_forbidden() { printf '%s\n' "$1" | grep -Eiq "$FORBIDDEN_RE" && ! printf '%s\n' "$1" | grep -Eiq "$ALLOW_RE"; }
+is_forbidden() { grep -Eiq "$FORBIDDEN_RE" <<<"$1" && ! grep -Eiq "$ALLOW_RE" <<<"$1"; }
 # Session base (see lib.sh): review everything since "pawl start", not only the last commit.
 BASE="$(ac_session_base "$SDIR")"
 EXCL=()

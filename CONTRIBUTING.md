@@ -131,7 +131,9 @@ creates the tag `vX.Y.Z` and the GitHub release with the same CHANGELOG section 
 
 - `bash tests/smoke.sh` passes, with a test for what you changed (`bash tests/tooling.sh` for
   `scripts/`)
-- `shellcheck -S warning -s bash pawl *.sh cli/*.sh scripts/*.sh` is clean (the pre-commit hook runs it)
+- `shellcheck -S warning -s bash pawl *.sh cli/*.sh scripts/*.sh` is clean (the pre-commit hook runs it).
+  CI uses ShellCheck **0.12.0**; use the same version locally (`shellcheck --version`), since newer
+  versions add checks
 - The title follows Conventional Commits (see above)
 - README (and `pawl help` / `help <command>`) describe user-visible changes; add a line under
   `## Unreleased` in `CHANGELOG.md`
