@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [0.6.0](https://github.com/ayhancolakoglu/pawl/compare/v0.5.1...v0.6.0) (2026-12-14)
+
+### Highlights
+
 - **Documentation split** (roadmap block 6): the README is a short overview and quick start; the details
   are in `docs/` (usage, dashboard, configuration, security, troubleshooting). `docs/interface.md`
   describes SemVer, what is stable from 1.0 and how anything is removed (a deprecation warning for one
@@ -11,8 +15,6 @@
   that need you stay on screen), install hints for the system's package manager instead of Homebrew only,
   `install.sh` puts `~/.local/bin` on PATH for bash as well as zsh and makes the ntfy topic without
   `openssl` if needed. The README lists the tested platforms and what each needs.
-
-## [0.6.0](https://github.com/ayhancolakoglu/pawl/compare/v0.5.1...v0.6.0) (2026-12-14)
 
 
 ### Features
