@@ -12,6 +12,13 @@
   pawl is installed instead of the unused `~/.pawl/hook-settings.json`.
 - **Upgrade note:** nothing to do for existing installs; `config.env` and `state/` are unchanged.
 
+## [0.7.0](https://github.com/ayhancolakoglu/pawl/compare/v0.6.0...v0.7.0) (2026-12-14)
+
+
+### Features
+
+* Homebrew tap, release archive, version with commit ([#33](https://github.com/ayhancolakoglu/pawl/issues/33)) ([83f2d01](https://github.com/ayhancolakoglu/pawl/commit/83f2d019b49470ba785762dd2a32a22eb9f1045d))
+
 ## [0.6.0](https://github.com/ayhancolakoglu/pawl/compare/v0.5.1...v0.6.0) (2026-12-14)
 
 ### Highlights
