@@ -39,7 +39,7 @@ reported as "pushed, CI not confirmed".
 
 - **"waiting for you"**: Claude Code shows a question. Answer it in the dashboard (input line empty,
   `↑`/`↓`, `Enter`, `Esc`).
-- **"usage limit"**: the run goes on by itself after the reset time shown.
+- **"usage limit"**: nothing to do. A few minutes after the reset time shown (an hour later if none is shown), the watchdog sends Claude a continuation prompt. If you then get "No screen change ... Is Claude stuck?", the limit is probably not over yet (a weekly limit, or a reset time pawl could not read): look at the run with `pawl attach` and send a prompt yourself when it is.
 - **"idle" with green checks**: the goal is probably reached; Claude waits at its prompt. Stop the run
   with `pawl stop <name>`.
 - **Checks keep failing**: after `MAX_HOOK_BLOCKS` attempts Claude is no longer sent back and you get a
