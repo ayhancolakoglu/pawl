@@ -15,12 +15,20 @@ import {
 	type ExitAction,
 	type TabId,
 } from './App.js';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execute } from './commands.js';
 import { STATE_ROOT, listSessions, loadMeta, readStatus, releaseClaudeSize, sessionOf, sessionTarget, tmuxSessions } from './state.js';
 
-const VERSION = '0.3.0';
+// The repo's VERSION file (two levels up from both src/main.tsx and dist/pawl-ui.mjs), so a release
+// only bumps that file and never needs a rebuild of dist/.
+const VERSION = (() => {
+	try {
+		return readFileSync(new URL('../../VERSION', import.meta.url), 'utf8').trim();
+	} catch {
+		return 'unknown';
+	}
+})();
 
 const HELP = `pawl ui [name] [options]
 

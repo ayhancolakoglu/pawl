@@ -1,0 +1,35 @@
+# Git hooks for working on pawl (https://lefthook.dev). Set up once per clone:
+#   brew install lefthook    # or: go install github.com/evilmartians/lefthook@latest
+#   lefthook install
+# Skip once with LEFTHOOK=0 git commit ... (CI runs the same checks).
+
+pre-commit:
+  parallel: true
+  commands:
+    shellcheck:
+      glob: "{pawl,auto-claude,*.sh,scripts/*.sh}"
+      exclude: "tests/*"
+      run: shellcheck -S warning -s bash {staged_files}
+    bash-syntax:
+      glob: "{pawl,auto-claude,*.sh,scripts/*.sh,tests/*.sh}"
+      run: |
+        for f in {staged_files}; do bash -n "$f" || exit 1; done
+    tui-dist:
+      # tui/dist is committed: rebuild and fail if the staged bundle differs from the build.
+      glob: "tui/{src/**,package.json,package-lock.json,build.mjs,tsconfig.json}"
+      run: |
+        cd tui && npm run --silent build >/dev/null || exit 1
+        git diff --quiet -- dist || { echo "tui/dist was rebuilt and differs from what is staged: git add tui/dist"; exit 1; }
+
+commit-msg:
+  commands:
+    conventional-commits:
+      run: bash scripts/check-commit-msg.sh {1}
+
+pre-push:
+  parallel: true
+  commands:
+    tooling:
+      run: bash tests/tooling.sh
+    smoke:
+      run: bash tests/smoke.sh

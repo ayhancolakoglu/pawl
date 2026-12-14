@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Versioning for contributors**: one version source (`VERSION`, read by `pawl version` and the
+  dashboard), releases through a release pull request (release-please), Conventional Commits checked
+  on pull request titles, and Git hooks with lefthook. See CONTRIBUTING.
 - **No silent hangs** (roadmap block 3):
   - **Permissions asked before the run.** `init`, and `start` in a terminal for a repo without saved
     answers, ask four questions (packages, network, commands always allowed, off-limit paths). The

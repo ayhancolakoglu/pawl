@@ -1,0 +1,60 @@
+name: Release
+
+# release-please keeps one pull request open ("chore: release x.y.z") with the next version, chosen from
+# the commit messages on main, and the CHANGELOG. Nothing is tagged or published until that pull
+# request is merged by hand. Merging it creates the tag vX.Y.Z and the GitHub release.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      # Release pull request opened or updated: move the hand-written "## Unreleased" notes into its
+      # new CHANGELOG section, above the generated commit list.
+      - name: Check out the release branch
+        if: steps.rp.outputs.pr != ''
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+      - name: Fold "Unreleased" into the release section
+        if: steps.rp.outputs.pr != ''
+        run: |
+          bash scripts/changelog.sh fold CHANGELOG.md
+          if ! git diff --quiet -- CHANGELOG.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -qm "chore: move the Unreleased notes into the release" -- CHANGELOG.md
+            git push origin HEAD
+          fi
+
+      # Release pull request merged: use the full CHANGELOG section (highlights + commits) as the
+      # release notes.
+      - name: Check out the release
+        if: steps.rp.outputs.release_created == 'true'
+        uses: actions/checkout@v4
+      - name: Release notes from CHANGELOG.md
+        if: steps.rp.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rp.outputs.tag_name }}
+          VERSION: ${{ steps.rp.outputs.version }}
+        run: |
+          bash scripts/changelog.sh section "$VERSION" CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [ -s "$RUNNER_TEMP/notes.md" ]; then gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"; fi

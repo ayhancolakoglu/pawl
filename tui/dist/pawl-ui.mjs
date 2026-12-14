@@ -17287,9 +17287,15 @@ function useTermSize() {
 }
 
 // src/main.tsx
-import { existsSync as existsSync3 } from "node:fs";
+import { existsSync as existsSync3, readFileSync as readFileSync3 } from "node:fs";
 import { join as join3 } from "node:path";
-var import_jsx_runtime3 = __toESM(require_jsx_runtime(), 1), VERSION = "0.3.0", HELP = `pawl ui [name] [options]
+var import_jsx_runtime3 = __toESM(require_jsx_runtime(), 1), VERSION = (() => {
+  try {
+    return readFileSync3(new URL("../../VERSION", import.meta.url), "utf8").trim();
+  } catch {
+    return "unknown";
+  }
+})(), HELP = `pawl ui [name] [options]
 
 Opens a dashboard for an pawl run: status bar (checks, reviewers, push/CI, watchdog, blocks),
 tabs for the live Claude pane and the logs, and a prompt. Without a name it opens the only running
