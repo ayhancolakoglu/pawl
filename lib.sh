@@ -10,11 +10,12 @@ if [ -z "${AC_HOME:-}" ]; then
   else AC_HOME="$HOME/.pawl"; fi
 fi
 AC_STATE_ROOT="$AC_HOME/state"
-# shellcheck disable=SC2034  # used by the scripts that source this file
-AC_VERSION="0.3.0"
 # Directory of these scripts (used for calls between scripts)
 # shellcheck disable=SC2034
 AC_BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The version lives in one place, the VERSION file next to the scripts (release-please bumps it).
+# shellcheck disable=SC2034  # used by the scripts that source this file
+AC_VERSION="$(cat "$AC_BIN_DIR/VERSION" 2>/dev/null || echo unknown)"
 
 # Tools may live in any of these locations (tmux/gh via Homebrew, claude/codex/uv in ~/.local/bin).
 export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin"
