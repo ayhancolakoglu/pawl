@@ -114,7 +114,7 @@ unchecked.
   optional on each; CI covers both.
 - `install.sh` adds `~/.local/bin` to PATH for bash as well as zsh.
 
-### 6. Stable interface and documentation
+### 6. Stable interface and documentation ✓ done
 
 - **SemVer policy** in the README: from 1.0, CLI commands and flags, config keys, slash commands, exit
   codes of `verify.sh`/`review.sh` and the files in `state/<session>/` are stable; removals go through

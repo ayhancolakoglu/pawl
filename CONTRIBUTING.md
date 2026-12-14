@@ -137,10 +137,13 @@ creates the tag `vX.Y.Z` and the GitHub release with the same CHANGELOG section 
   CI uses ShellCheck **0.12.0**; use the same version locally (`shellcheck --version`), since newer
   versions add checks
 - The title follows Conventional Commits (see above)
-- README (and `pawl help` / `help <command>`) describe user-visible changes; add a line under
-  `## Unreleased` in `CHANGELOG.md`
+- `pawl help` / `help <command>` and the page in `docs/` describe user-visible changes (the README
+  stays a short overview); a new command also goes into the table in `docs/usage.md` (CI checks that
+  it matches `pawl help`, and that links between the docs resolve: `python3 scripts/check-doc-links.py`).
+  Add a line under `## Unreleased` in `CHANGELOG.md`. Changes to anything listed in
+  [docs/interface.md](docs/interface.md) follow its deprecation rules.
 
 ## Reporting a security issue
 
 Please don't open a public issue for something that could leak secrets or let a run escape its checks.
-Use GitHub's private vulnerability reporting on this repository instead.
+Use GitHub's private vulnerability reporting on this repository instead (see [SECURITY.md](SECURITY.md)).
