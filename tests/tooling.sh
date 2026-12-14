@@ -228,6 +228,41 @@ check "runs: a run without watchdog.log counts 0, its hook timeout from hook-las
 check "runs: a missing state folder is an error" bash -c '! bash "$1" "$2/nope" 2>/dev/null' _ "$AN" "$TMP"
 check "runs: reads ~/.pawl/state by default (AC_HOME)" bash -c '[ "$(AC_HOME="$(dirname "$2")" bash "$1" | grep -c "Summary of 4 run")" = 1 ]' _ "$AN" "$S"
 
+echo "[review] independent review of pull requests (scripts/pr-review.sh, review workflow)"
+PRR="$ROOT/scripts/pr-review.sh"; RV="$ROOT/.github/workflows/review.yml"
+PRB="$TMP/prbin"; PRD="$TMP/prrepo"; mkdir -p "$PRB" "$PRD"
+# stub codex: logged in; records the prompt; answers with $CODEX_VERDICT
+cat > "$PRB/codex" <<'STUB'
+#!/bin/bash
+[ "$1" = login ] && exit 0
+out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
+cat > "$PRB_PROMPT"; printf 'src/app.sh:1 looks fine\nVERDICT: %s\n' "${CODEX_VERDICT:-OK}" > "$out"
+STUB
+chmod +x "$PRB/codex"
+( cd "$PRD" && git init -q && echo base > app.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base )
+PRBASE="$(git -C "$PRD" rev-parse HEAD)"
+( cd "$PRD" && echo 'echo changed-line' >> app.sh && printf 'REVIEWER="none"\nALLOW_REGEX="(^|/)\\.env$"\n' > .pawl.env && printf 'API_TOKEN=supersecret123\n' > .env \
+  && printf '*.sh -diff\n' > .gitattributes && mkdir -p tests && echo 'assert true' > tests/app_test.sh \
+  && head -c 120000 /dev/zero | tr '\0' 'x' | fold -w 100 > zz.txt \
+  && git add -A && git -c user.email=t@t -c user.name=t commit -qm change )
+prr() { PATH="$PRB:$PATH" PRB_PROMPT="$TMP/prompt.txt" CODEX_VERDICT="$1" bash "$PRR" "$PRD" "$PRBASE" "$TMP/comment.md"; }
+prr OK >/dev/null 2>&1; rc=$?
+check "pr review: OK verdict exits 0 and the comment says so" bash -c '[ "$1" = 0 ] && head -n 1 "$2" | grep -q "^<!-- pawl-independent-review -->" && grep -q "no issues found" "$2" && grep -q "VERDICT: OK" "$2"' _ "$rc" "$TMP/comment.md"
+check "pr review: the reviewer gets the diff, even if .gitattributes marks files as binary" grep -q 'changed-line' "$TMP/prompt.txt"
+check "pr review: changed tests are named to the reviewer as protected changes" bash -c 'grep -q "PROTECTED CHANGES" "$1" && grep -q "tests/app_test.sh" "$1"' _ "$TMP/prompt.txt"
+check "pr review: a diff cut at 100 KB is said, to the reviewer and in the comment" bash -c 'grep -q "The diff was cut at 100000" "$1" && grep -q "later changes were not reviewed" "$2"' _ "$TMP/prompt.txt" "$TMP/comment.md"
+check "pr review: secret files stay filtered, even if the PR's .pawl.env allows them" bash -c '! grep -q supersecret123 "$1"' _ "$TMP/prompt.txt"
+prr ISSUES >/dev/null 2>&1; rc=$?
+check "pr review: ISSUES verdict exits 2" bash -c '[ "$1" = 2 ] && grep -q "issues reported" "$2"' _ "$rc" "$TMP/comment.md"
+printf '#!/bin/bash\n[ "$1" = login ] && exit 0\nexit 1\n' > "$PRB/codex"
+prr OK >/dev/null 2>&1; rc=$?
+check "pr review: a failing reviewer is 'no usable review', never a pass" bash -c '[ "$1" = 3 ] && grep -q "no usable review" "$2"' _ "$rc" "$TMP/comment.md"
+check "review workflow: never runs for pull requests from forks" grep -q 'github.event.pull_request.head.repo.full_name == github.repository' "$RV"
+check "review workflow: pull_request_target, so the base branch's workflow runs with the key" bash -c 'grep -q "^  pull_request_target:" "$1" && ! grep -q "^  pull_request:" "$1"' _ "$RV"
+check "review workflow: the API key only in the login step and the leak check before posting" bash -c '[ "$(grep -c "OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }}" "$1")" = 2 ] && [ "$(grep -c "secrets.OPENAI_API_KEY" "$1")" = 3 ] && grep -q "grep -qF -- \"\$OPENAI_API_KEY\"" "$1"' _ "$RV"
+check "review workflow: runs the scripts from the base branch, nothing from the pull request" bash -c 'grep -q "bash base/scripts/pr-review.sh pr " "$1" && ! grep -Eq "(bash|sh|source|\.) pr/" "$1"' _ "$RV"
+check "review workflow: a leaked key fails the job, and codex is pinned" bash -c 'grep -q "\[ \"\$leaked\" = 0 \] || exit 1" "$1" && grep -Eq "@openai/codex@[0-9]+\.[0-9]+\.[0-9]+" "$1"' _ "$RV"
+check "review workflow: does not rename or replace a required check" bash -c '! grep -Eq "name: (ShellCheck|Smoke tests|Dashboard build is up to date|Conventional Commits title)" "$1"' _ "$RV"
 
 echo
 echo "Result: $PASS ok, $FAILN failed"
