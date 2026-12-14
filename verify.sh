@@ -44,6 +44,7 @@ step() {
   fi
 }
 
+VERIFY_T0="$(date +%s)"
 log "verify $(ac_now) in $REPO"
 BASE="$(ac_session_base "$SDIR")"
 RANGE="$(ac_session_log_range "$SDIR")"
@@ -178,10 +179,29 @@ if [ "$FAIL" -eq 0 ] && [ "$AUTO_PUSH" = "1" ] && [ "$MODE" != "--no-push" ]; th
       if [ "$PUSH_NEEDED" -eq 1 ]; then
         step push "${PUSH_CMD[@]}"
         if [ "$FAIL" -eq 0 ] && command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1 && [ -d .github/workflows ]; then
-          sleep 10
+          sleep "$(ac_int "${AC_CI_SETTLE:-}" 10)"   # give GitHub a moment to register the run
           RUN_ID="$(gh run list --commit "$(git rev-parse HEAD)" --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
           if [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ]; then
-            step ci gh run watch "$RUN_ID" --exit-status
+            # CI_TIMEOUT, cut down to what the Stop hook has left. A run still going when the time is up
+            # is "not confirmed", never a pass and never a failure Claude could fix.
+            CI_SECS="$(ac_budget "$CI_TIMEOUT")"
+            log "== ci: gh run watch $RUN_ID (up to ${CI_SECS}s)"
+            if [ "$CI_SECS" -gt 0 ]; then
+              CI_OUT="$(ac_run_timeout "$CI_SECS" gh run watch "$RUN_ID" --exit-status 2>&1)"; CI_RC=$?
+            else
+              CI_OUT="(no time left in the Stop hook)"; CI_RC=142
+            fi
+            printf '%s\n' "$CI_OUT" >> "$LOG"
+            if [ "$CI_RC" -eq 0 ]; then
+              log "OK  ci"
+            elif [ "$CI_RC" -eq 142 ]; then
+              log "NOTE ci: still running after ${CI_SECS}s, not confirmed (run $RUN_ID; raise CI_TIMEOUT to wait longer)"
+            else
+              log "FAIL ci (exit $CI_RC)"
+              printf '%s\n' "$CI_OUT" | tail -n 25
+              FAIL=1
+              FAILED_STEPS="$FAILED_STEPS ci"
+            fi
           else
             log "Note: no CI run found for this commit."
           fi
@@ -192,6 +212,7 @@ if [ "$FAIL" -eq 0 ] && [ "$AUTO_PUSH" = "1" ] && [ "$MODE" != "--no-push" ]; th
   esac
 fi
 
+if [ "$MODE" != "--push-only" ]; then echo $(( $(date +%s) - VERIFY_T0 )) > "$SDIR/last-verify-seconds"; fi
 if [ "$FAIL" -eq 0 ]; then
   log "RESULT: PASSED"
   exit 0

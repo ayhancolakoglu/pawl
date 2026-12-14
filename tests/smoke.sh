@@ -380,7 +380,7 @@ chmod +x "$TMP/bin/agy" "$TMP/bin/codex"
 echo change >> "$R/README.md"; rm -f "$TMP/bin/order.txt"
 PATH="$TMP/bin:$PATH" AC_REVIEWER=codex,agy bash "$ROOT/review.sh" "$R" r12b >/dev/null 2>&1
 check "REVIEWER=codex,agy: exit 0" [ $? -eq 0 ]
-check "REVIEWER=codex,agy runs codex first" [ "$(tr '\n' ' ' < "$TMP/bin/order.txt")" = "codex agy " ]
+check "REVIEWER=codex,agy reports codex first (both run, in parallel)" bash -c '[ "$(sort "$2" | tr "\n" " ")" = "agy codex " ] && grep "^## " "$1" | head -n 1 | grep -q codex' _ "$AC_HOME/state/r12b/review.md" "$TMP/bin/order.txt"
 # changing the reviewers during a run reviews the same repo state again
 mkdir -p "$AC_HOME/state/r12c"; rm -f "$TMP/bin/order.txt"
 IN12='{"session_id":"abc","cwd":"'"$R"'","stop_hook_active":false}'
@@ -390,7 +390,7 @@ printf '%s' "$IN12" | PATH="$TMP/bin:$PATH" NOTIFY_DRYRUN=1 AC_SESSION=r12c AC_R
 check "hook: same state + same reviewer is reviewed once" [ "$(grep -c . "$TMP/bin/order.txt")" -eq 1 ]
 printf 'REVIEWER="agy,codex"\n' > "$AC_HOME/state/r12c/settings.env"
 printf '%s' "$IN12" | PATH="$TMP/bin:$PATH" NOTIFY_DRYRUN=1 AC_SESSION=r12c AC_REPO="$R" bash "$ROOT/stop-hook.sh" >/dev/null
-check "hook: a reviewer change from the run settings reviews again" [ "$(tr '\n' ' ' < "$TMP/bin/order.txt")" = "agy agy codex " ]
+check "hook: a reviewer change from the run settings reviews again" [ "$(sort "$TMP/bin/order.txt" | tr '\n' ' ')" = "agy agy codex " ]
 git -C "$R" checkout -q README.md 2>/dev/null || true
 
 if command -v tmux >/dev/null 2>&1; then
@@ -400,6 +400,7 @@ if command -v tmux >/dev/null 2>&1; then
   echo x > "$S12/a.txt"; git -C "$S12" add a.txt; git -C "$S12" commit -qm x
   printf '#!/bin/bash\ncat > "%s/claude-input.txt"\n' "$TMP" > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
   ( cd "$S12" && PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start --goal "selftest" --reviewer both --name selftest12 >/dev/null 2>&1 )
+  check "start writes the run's hook settings with HOOK_TIMEOUT" bash -c 'grep -q "\"timeout\" : 1800" "$1/hook-settings.json" && grep -q stop-hook.sh "$1/hook-settings.json" && grep -qx 1800 "$1/hook-timeout" && grep -q "AC_STATE_DIR/hook-settings.json" "$1/launch.sh"' _ "$AC_HOME/state/pawl-selftest12"
   check "start freezes ~/.pawl/repos/<folder>.env for the run" [ -f "$AC_HOME/state/pawl-selftest12/repos-env.start" ]
   check "start without a repo argument uses the current folder" [ "$(cat "$AC_HOME/state/pawl-selftest12/repo" 2>/dev/null)" = "$(cd "$S12" && pwd -P)" ]
   check "start --reviewer is stored as a run setting" grep -qx 'REVIEWER="agy,codex"' "$AC_HOME/state/pawl-selftest12/settings.env"
@@ -676,6 +677,60 @@ else
   echo "  --   tmux missing, skipped"
 fi
 check "hook-settings: the stop-hook path is quoted (home folders with spaces)" grep -q 'bash \\"__AC_HOME__/stop-hook.sh\\"' "$ROOT/hook-settings.json.tmpl"
+
+echo "[17] time budget of the Stop hook"
+OUT="$(bash -c '. "$1"; ac_load_config; AC_HOOK_DEADLINE=$(( $(date +%s) + 50 )); ac_budget 600' _ "$ROOT/lib.sh")"
+check "budget: a time limit is cut down to what the hook has left" [ "$OUT" -le 50 ]
+OUT="$(bash -c '. "$1"; ac_load_config; unset AC_HOOK_DEADLINE; ac_budget 600' _ "$ROOT/lib.sh")"
+check "budget: without a hook deadline the limit stays" [ "$OUT" = 600 ]
+OUT="$(bash -c '. "$1"; ac_load_config; REVIEWER=agy AUTO_PUSH=1 HOOK_TIMEOUT=1800; ac_budget_warning /nonexistent' _ "$ROOT/lib.sh")"
+check "budget: warns when checks + review + CI exceed HOOK_TIMEOUT" grep -q 'more than HOOK_TIMEOUT=1800s' <<<"$OUT"
+OUT="$(bash -c '. "$1"; ac_load_config; REVIEWER=agy AUTO_PUSH=0; ac_budget_warning /nonexistent' _ "$ROOT/lib.sh")"
+check "budget: no warning for the defaults without push" [ -z "$OUT" ]
+check "doctor reports the hook budget" bash -c 'bash "$1" doctor | grep -q "Stop hook budget"' _ "$ROOT/pawl"
+# parallel reviewers: two stubs that each take 3 s
+B16="$TMP/bin16"; mkdir -p "$B16"
+printf '#!/bin/bash\nsleep 3; echo "looks fine"; echo "VERDICT: OK"\n' > "$B16/agy"
+cat > "$B16/codex" <<'EOS'
+#!/bin/bash
+[ "$1" = "login" ] && exit 0
+out=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
+cat >/dev/null; sleep 3; printf 'fine\nVERDICT: OK\n' > "$out"
+EOS
+chmod +x "$B16/agy" "$B16/codex"
+echo "change16" >> "$R/README.md"
+T0=$(date +%s); PATH="$B16:$PATH" AC_REVIEWER=agy,codex bash "$ROOT/review.sh" "$R" r16 >/dev/null 2>&1; RC=$?; T1=$(date +%s)
+check "review: two reviewers run in parallel (one timeout, not two)" bash -c '[ $1 -eq 0 ] && [ $(( $3 - $2 )) -lt 6 ]' _ "$RC" "$T0" "$T1"
+check "review: results keep the configured order" bash -c 'grep "^## " "$1" | tr "\n" " " | grep -q "^## agy (Gemini) ## codex (ChatGPT)"' _ "$AC_HOME/state/r16/review.md"
+PATH="$B16:$PATH" AC_REVIEWER=agy REVIEW_TIMEOUT=1 bash "$ROOT/review.sh" "$R" r16 >/dev/null 2>&1
+check "review: a reviewer over REVIEW_TIMEOUT fails (exit 3), never OK" [ $? -eq 3 ]
+PATH="$B16:$PATH" AC_REVIEWER=agy AC_HOOK_DEADLINE=$(( $(date +%s) + 5 )) bash "$ROOT/review.sh" "$R" r16 >/dev/null 2>&1
+check "review: no time left in the hook -> not started, not OK" bash -c '[ $1 -eq 3 ] && grep -q "no time left" "$2"' _ $? "$AC_HOME/state/r16/review.md"
+git -C "$R" checkout -q README.md
+# CI still running when CI_TIMEOUT is up: "not confirmed", not a pass and not a failure
+C16="$TMP/ci16"; mkdir -p "$C16/.github/workflows"; git init -q --bare "$TMP/ci16-remote.git"
+git -C "$C16" init -q -b feature; echo x > "$C16/a"; echo 'on: push' > "$C16/.github/workflows/ci.yml"; git -C "$C16" add -A; git -C "$C16" commit -qm x
+git -C "$C16" remote add origin "$TMP/ci16-remote.git"
+cat > "$B16/gh" <<'EOS'
+#!/bin/bash
+case "$1 $2" in "auth status") exit 0 ;; "run list") echo 4242 ;; "run watch") sleep 20 ;; esac
+EOS
+chmod +x "$B16/gh"
+printf 'VERIFY_CMD="true"\n' > "$C16/.pawl.env"; git -C "$C16" add .pawl.env; git -C "$C16" commit -qm env
+PATH="$B16:$PATH" AC_AUTO_PUSH=1 CI_TIMEOUT=2 AC_CI_SETTLE=0 bash "$ROOT/verify.sh" "$C16" ci16 --push-only >/dev/null 2>&1; RC=$?
+check "CI still running after CI_TIMEOUT: not a failure" [ "$RC" -eq 0 ]
+check "... and logged as not confirmed" grep -q '^NOTE ci: still running' "$AC_HOME/state/ci16/last-push.log"
+# the running marker: a stop killed by the hook timeout shows up as aborted, never as green
+H16="pawl-hook16"; mkdir -p "$AC_HOME/state/$H16"; echo 300 > "$AC_HOME/state/$H16/hook-timeout"
+IN16='{"session_id":"h","cwd":"'"$C16"'","stop_hook_active":false}'
+echo "2026-01-01 00:00:00" > "$AC_HOME/state/$H16/hook-running"
+printf '%s' "$IN16" | NOTIFY_DRYRUN=1 AC_SESSION="$H16" AC_REPO="$C16" bash "$ROOT/stop-hook.sh" >/dev/null 2>&1
+check "hook: a marker left by a killed stop is reported as aborted" grep -q 'Stop hook aborted' "$AC_HOME/state/$H16/watchdog.log"
+check "hook: a normal stop removes its marker and records 'finished'" bash -c '[ ! -f "$1/hook-running" ] && grep -q "^finished" "$1/hook-last"' _ "$AC_HOME/state/$H16"
+echo 'VERIFY_CMD="sleep 3"' > "$AC_HOME/state/$H16/repo-env.start"; echo "y" >> "$C16/a"
+( printf '%s' "$IN16" | NOTIFY_DRYRUN=1 AC_SESSION="$H16" AC_REPO="$C16" bash "$ROOT/stop-hook.sh" >/dev/null 2>&1 ) &
+sleep 1; pkill -TERM -f "stop-hook.sh" 2>/dev/null; wait
+check "hook: a stop ended by a signal records 'aborted'" grep -q '^aborted' "$AC_HOME/state/$H16/hook-last"
 
 echo
 echo "Result: $PASS ok, $FAILN failed"

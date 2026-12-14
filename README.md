@@ -130,7 +130,7 @@ One terminal for the whole run, built with [Ink](https://github.com/vadimdemedes
 | Command | Effect |
 |---|---|
 | *any text* | Sent to Claude as a message (typed into its prompt, then Enter) |
-| `/reviewer agy` · `/reviewer codex` · `/reviewer agy,codex` · `/reviewer none` | Set the second reviewers of this run; a list runs in its order |
+| `/reviewer agy` · `/reviewer codex` · `/reviewer agy,codex` · `/reviewer none` | Set the second reviewers of this run; several run in parallel, reported in the list's order |
 | `/reviewer 1 agy` · `/reviewer 2 codex` · `/reviewer 2 none` | Set or clear one reviewer slot (a reviewer already in the other slot swaps) |
 | `/auto-push on` · `/auto-push off` · `/auto-push` | Push + CI after checks and review pass (no value toggles) |
 | `/stop` · `/stop after-milestone` | Stop right away (asks `[y/N]` first), or after the current milestone is done and committed |
@@ -255,7 +255,9 @@ File `~/.pawl/config.env` (template: [`config.env.example`](config.env.example),
 | `STALL_MINUTES` | 25 | Minutes without a screen change before a notification is sent |
 | `MAX_HOOK_BLOCKS` | 5 | How many times the hook may send Claude back on a failing check before giving up and notifying you |
 | `MAX_REVIEW_BLOCKS` | 2 | How many times reviewer findings may send Claude back |
-| `REVIEW_TIMEOUT` | 600 | Seconds per reviewer run |
+| `REVIEW_TIMEOUT` | 600 | Seconds the reviewers may take (they run in parallel, so this counts once) |
+| `CI_TIMEOUT` | 900 | Seconds to wait for the CI run after a push; a run still going is reported as "not confirmed" |
+| `HOOK_TIMEOUT` | 1800 | Seconds Claude Code gives the Stop hook (written into the run's hook settings at start) |
 | `PERMISSION_MODE` | `auto` | Claude permission mode (e.g. `acceptEdits` as a fallback) |
 | `PROTECTED_MODE` | `block` | Changes that can weaken the checks (deleted/skipped tests, loosened configs): `block` until you allow them, `report` only, or `off` |
 | `PROTECTED_REGEX` | empty | More files that count as check configs and block when they change |
@@ -293,6 +295,8 @@ Both files are **frozen when `pawl start` runs** (copied to `state/<session>/rep
 6. Or replace 3 to 5 with `VERIFY_CMD`.
 7. Optionally, with `AUTO_PUSH=1`: `git push` (never `--force`, never on `main`/`master`) and `gh run watch` for the CI run. In an pawl run the push happens only **after** the reviewer (if any) answered `VERDICT: OK`; run by hand, `verify.sh` pushes right after the checks (`--no-push` / `--push-only` split the two).
 
+**Time budget:** Claude Code ends the Stop hook after `HOOK_TIMEOUT` seconds (1800 by default; `pawl start` writes it into the run's own `state/<session>/hook-settings.json`). One stop takes the checks + the reviewers (in parallel, `REVIEW_TIMEOUT`) + push and CI (`CI_TIMEOUT`). `start` and `doctor` warn when that can exceed `HOOK_TIMEOUT`. During a stop, the reviewers and the CI wait never run past the time the hook has left: a reviewer that runs out of time counts as failed, CI still running is "pushed, CI not confirmed". If a stop is killed anyway, the next one notices, says "check aborted", and the dashboard and `status` show it; it is never counted as passed.
+
 **Session base:** `pawl start` stores the current `HEAD` in `state/<session>/base-sha`. `verify.sh` and `review.sh` compare against it, so every commit Claude makes during the run is checked and reviewed, not only the last one or the uncommitted changes. Without a base (e.g. `verify.sh` run by hand) they fall back to upstream/`HEAD`.
 
 Log: `~/.pawl/state/<session>/last-verify.log`.
@@ -328,7 +332,7 @@ or `/allow list` and `/allow` in the dashboard. A later change to the same file 
 
 `REVIEWER=agy|codex|both` or an ordered list such as `codex,agy` (or `--reviewer`, `pawl set reviewer`, `/reviewer` in the dashboard). After a passing check, the reviewer receives the Git diff, replies briefly in English and ends with `VERDICT: OK` or `VERDICT: ISSUES`. On `ISSUES`, Claude gets the findings back (at most `MAX_REVIEW_BLOCKS` times). Result: `state/<session>/review.md`.
 
-- `both` = `agy,codex`: `agy` first, then `codex`; a list runs in its order. If one of them is not installed or not logged in, it is **skipped** (noted in the log/review) as long as the other one gave a verdict. Run `codex login` once.
+- `both` = `agy,codex`. Several reviewers run **in parallel**, each in its own temp folder, and are reported in the list's order. If one of them is not installed or not logged in, it is **skipped** (noted in the log/review) as long as the other one gave a verdict. Run `codex login` once.
 - A reviewer that fails (timeout, error, empty answer, or no `VERDICT:` line) never counts as "no issues": `review.sh` exits with 3, the notification says "Reviewer FAILED - changes not reviewed", the next stop tries again, and `AUTO_PUSH` does not push. The last `VERDICT:` line in the answer counts.
 - Reviewers run in an **empty temp folder** (no access to the repo, `agy --mode plan -p`, `codex exec --sandbox read-only -c approval_policy=never`); both work without a terminal and only see the diff; files matching the same forbidden-file rules as `verify.sh` (defaults plus per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`) are filtered out.
 
@@ -361,9 +365,9 @@ pawl is still 0.x. Until 1.0 (see [docs/ROADMAP.md](docs/ROADMAP.md)), know thes
 - **Dialogs in Claude Code block a run.** Popups such as plugin recommendations wait for an answer;
   the watchdog notifies you after about two intervals but does not close them. Answer them in the
   dashboard (Enter on an empty line) or with `pawl attach`.
-- **The Stop hook has 30 minutes.** Checks, up to two reviewers (600 s each) and waiting for CI must
-  fit into Claude Code's hook timeout of 1800 s. With slow tests or CI, lower `REVIEW_TIMEOUT`, use one
-  reviewer, or keep `AUTO_PUSH=0`.
+- **The checks themselves have no time limit of their own.** Reviewers and the CI wait are cut down to
+  what the Stop hook has left, but a test suite that runs longer than `HOOK_TIMEOUT` still gets the
+  hook killed. That stop then shows as "aborted" and is not counted.
 - **Workspace trust**: in a folder Claude Code has not trusted yet, a run waits for the trust question
   unless you start with `--trust` or answer it.
 - **Screen detection**: the watchdog and the dashboard read Claude Code's screen text ("Automatic

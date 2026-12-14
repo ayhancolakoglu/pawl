@@ -26,6 +26,29 @@ ac_load_repo_env "$REPO" "$SESSION"
 SDIR="$AC_STATE_ROOT/$SESSION"
 mkdir -p "$SDIR"
 NAME="$(basename "$REPO")"
+
+# ---- 0) Time budget and the running marker -------------------------------------------------------
+# The timeout Claude Code gives this hook was written into the run's hook-settings.json at start.
+HT="$(ac_int "$(cat "$SDIR/hook-timeout" 2>/dev/null)" "$(ac_int "$HOOK_TIMEOUT" 1800)")"
+export AC_HOOK_DEADLINE=$(( $(date +%s) + HT - 45 ))
+# A marker left by the previous stop means it was killed before it finished (timeout): say so once.
+if [ -f "$SDIR/hook-running" ]; then
+  printf '%s %s\n' "$(ac_now)" "Stop hook aborted (started $(cat "$SDIR/hook-running"), did not finish within ${HT}s): its result was not counted" >> "$SDIR/watchdog.log"
+  printf 'aborted %s\n' "$(cat "$SDIR/hook-running")" > "$SDIR/hook-last"
+  bash "$AC_BIN_DIR/notify.sh" "pawl: check aborted ($NAME)" "The last check did not finish within ${HT}s and was not counted. Raise HOOK_TIMEOUT or lower REVIEW_TIMEOUT/CI_TIMEOUT." >/dev/null 2>&1 || true
+fi
+ac_now > "$SDIR/hook-running"
+HOOK_T0="$(date +%s)"
+hook_done() { [ -f "$SDIR/hook-running" ] && printf 'finished %s %ss\n' "$(ac_now)" "$(( $(date +%s) - HOOK_T0 ))" > "$SDIR/hook-last"; rm -f "$SDIR/hook-running"; }
+hook_killed() {
+  printf 'aborted %s\n' "$(cat "$SDIR/hook-running" 2>/dev/null)" > "$SDIR/hook-last"; rm -f "$SDIR/hook-running"
+  printf '%s %s\n' "$(ac_now)" "Stop hook aborted (signal, e.g. the ${HT}s hook timeout): its result was not counted" >> "$SDIR/watchdog.log"
+  bash "$AC_BIN_DIR/notify.sh" "pawl: check aborted ($NAME)" "The check was stopped before it finished (hook timeout ${HT}s?) and was not counted." >/dev/null 2>&1 || true
+  trap - EXIT; exit 0
+}
+trap hook_done EXIT
+trap hook_killed TERM INT HUP
+
 FP="$(ac_fingerprint "$REPO")"
 
 # ---- 1) Checks (skipped if nothing changed since the last passing run) -----------------------------
@@ -112,6 +135,9 @@ if [ "$AUTO_PUSH" = "1" ]; then
   elif [ "$FP" != "$(cat "$SDIR/last-push-fp" 2>/dev/null || true)" ]; then
     if bash "$AC_BIN_DIR/verify.sh" "$REPO" "$SESSION" --push-only >/dev/null 2>&1; then
       echo "$FP" > "$SDIR/last-push-fp"
+      if grep -q '^NOTE ci: still running' "$SDIR/last-push.log" 2>/dev/null; then
+        REVIEW_NOTE="$REVIEW_NOTE Pushed, but CI was still running when the time ran out: not confirmed (see state/$SESSION/last-push.log)."
+      fi
     else
       BLOCKS="$(read_int "$SDIR/hook-blocks")"
       BLOCKS=$((BLOCKS + 1))

@@ -16354,7 +16354,7 @@ function parseReviewMd(text, reviewer, exists, at, now = Date.now()) {
 function parsePushLog(text, autoPush, at, now = Date.now()) {
   if (!autoPush) return { state: "off" };
   if (!text.trim()) return { state: "none" };
-  let ci = /^OK {2}ci$/m.test(text) ? "ok" : /^FAIL ci/m.test(text) ? "failed" : /no CI run found/.test(text) ? "none" : void 0, result = [...text.matchAll(/^RESULT: (PASSED|FAILED)/gm)].pop()?.[1];
+  let ci = /^OK {2}ci$/m.test(text) ? "ok" : /^FAIL ci/m.test(text) ? "failed" : /^NOTE ci: still running/m.test(text) ? "pending" : /no CI run found/.test(text) ? "none" : void 0, result = [...text.matchAll(/^RESULT: (PASSED|FAILED)/gm)].pop()?.[1];
   if (!result) {
     let recent = at ? now - at.getTime() < RUNNING_WINDOW_MS : !1;
     return { state: recent ? "running" : "failed", ci, at, note: recent ? void 0 : "incomplete log" };
@@ -16379,12 +16379,16 @@ function watchdogAlive(stateDir) {
   }
   return (run("ps", ["-p", String(pid), "-o", "command="]) ?? "").includes("watchdog.sh");
 }
+function withHookAbort(v, hookLast) {
+  let text = readText(hookLast), at = mtime(hookLast);
+  return !text.startsWith("aborted") || !at || v.at && v.at.getTime() > at.getTime() + 1e3 ? v : { state: "aborted", at, failedSteps: "hook timeout" };
+}
 function readStatus(meta, alive) {
   let sd = meta.stateDir, verifyLog = join(sd, "last-verify.log"), reviewMd = join(sd, "review.md"), pushLog = join(sd, "last-push.log"), wdLines = readText(join(sd, "watchdog.log"), 16 * 1024).trimEnd().split(`
 `);
   return {
     alive,
-    verify: parseVerifyLog(readText(verifyLog), mtime(verifyLog)),
+    verify: withHookAbort(parseVerifyLog(readText(verifyLog), mtime(verifyLog)), join(sd, "hook-last")),
     review: parseReviewMd(readText(reviewMd), meta.reviewer, existsSync2(reviewMd), mtime(reviewMd)),
     push: parsePushLog(readText(pushLog), meta.autoPush, mtime(pushLog)),
     git: gitStatus(meta.repo, meta.baseSha),
@@ -16914,7 +16918,7 @@ function verifyBadge(status) {
     case "running":
       return ["busy", "running\u2026"];
     case "aborted":
-      return ["warn", `incomplete ${hhmm(v.at)}`];
+      return ["warn", `${v.failedSteps === "hook timeout" ? "aborted (hook timeout), not counted" : "incomplete"} ${hhmm(v.at)}`];
     default:
       return ["off", "not run yet"];
   }
@@ -16952,7 +16956,7 @@ function ReviewField({ status, meta }) {
   ] });
 }
 function pushBadge(status) {
-  let p = status.push, ci = p.ci === "ok" ? ", CI \u2713" : p.ci === "failed" ? ", CI \u2717" : "";
+  let p = status.push, ci = p.ci === "ok" ? ", CI \u2713" : p.ci === "failed" ? ", CI \u2717" : p.ci === "pending" ? ", CI still running (not confirmed)" : "";
   switch (p.state) {
     case "off":
       return ["off", "off"];
@@ -16961,7 +16965,7 @@ function pushBadge(status) {
     case "running":
       return ["busy", "push/CI running\u2026"];
     case "pushed":
-      return [p.ci === "failed" ? "bad" : "ok", `pushed${ci} ${hhmm(p.at)}`];
+      return [p.ci === "failed" ? "bad" : p.ci === "pending" ? "warn" : "ok", `pushed${ci} ${hhmm(p.at)}`];
     case "nothing":
       return ["ok", `up to date${ci}`];
     case "skipped":
