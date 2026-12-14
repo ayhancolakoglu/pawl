@@ -89,7 +89,7 @@ if git -C "$ROOT" rev-parse HEAD >/dev/null 2>&1; then
   check "COMMIT in the archive is the commit it was built from" grep -qx "$HEAD_FULL" "$X/COMMIT"
   check "pawl from the archive names version and commit" bash -c '[ "$(PAWL_HOME="$2/h1" bash "$1/pawl" version)" = "pawl $3 (${4:0:7})" ]' _ "$X" "$TMP" "$HV" "$HEAD_FULL"
   check "pawl from the archive knows it is no clone" bash -c '. "$1/lib.sh"; [ "$(ac_install_kind)" = archive ]' _ "$X"
-  if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+  if grep -q 'GNU tar' < <(tar --version 2>/dev/null); then
     A2="$(bash "$ROOT/scripts/build-release.sh" "$TMP/rel2")"
     check "the same commit gives the same archive" cmp -s "$ARCHIVE" "$A2"
   fi

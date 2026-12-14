@@ -32,7 +32,7 @@ echo "$COMMIT" > "$D/COMMIT"
 # Same input, same archive: fixed order, owner and timestamps where tar allows it (GNU tar)
 STAMP="$(git -C "$ROOT" show -s --format=%ct "$COMMIT")"
 TAR_OPTS=()
-if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+if grep -q 'GNU tar' < <(tar --version 2>/dev/null); then
   TAR_OPTS=(--sort=name --owner=0 --group=0 --numeric-owner --mtime="@$STAMP")
 fi
 ARCHIVE="$OUT/$NAME.tar.gz"
