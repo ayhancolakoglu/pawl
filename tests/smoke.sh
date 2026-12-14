@@ -884,6 +884,38 @@ if command -v tmux >/dev/null 2>&1; then
   OUT="$(PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19B" --goal x --name one19 </dev/null 2>&1)"
   check "a name used before for another repo: its old state is kept aside and you are told" bash -c 'grep -q "was used before for" <<<"$1" && grep -q "old note" "$2"/pawl-one19.before-*/notes/assumptions.md && [ ! -f "$2/pawl-one19/notes/assumptions.md" ]' _ "$OUT" "$AC_HOME/state"
   bash "$ROOT/pawl" stop one19 >/dev/null 2>&1
+  # A quick restart after the tmux session ended (crash, closed window) must not leave the old
+  # watchdog running next to the new one: both would watch and notify for the same run.
+  wdcount() { ps -axo command= | grep -c "[w]atchdog.sh ${1:-pawl-wd19} " || true; }
+  waitfor() { local i; for i in $(seq 1 50); do "$@" && return 0; sleep 0.2; done; return 1; }   # up to 10 s
+  W19="$AC_HOME/state/pawl-wd19"
+  PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19B" --goal x --name wd19 </dev/null >/dev/null 2>&1
+  waitfor grep -q "Watchdog started for" "$W19/watchdog.log"; tmux kill-session -t =pawl-wd19 2>/dev/null
+  PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19B" --goal x --name wd19 </dev/null >/dev/null 2>&1
+  waitfor bash -c '[ "$(grep -c "Watchdog started for" "$1")" -ge 2 ]' _ "$W19/watchdog.log"
+  check "restart: one watchdog per run, the old one is stopped" [ "$(wdcount)" = 1 ]
+  check "restart: the watchdog log shows no overlapping watchdogs" \
+    awk '/ Watchdog started for /{ if (up) n++; up=1 } / watchdog exiting$/{ up=0 } END{ exit n > 0 }' "$W19/watchdog.log"
+  NOTIFY_DRYRUN=1 WATCHDOG_INTERVAL=1 bash "$ROOT/watchdog.sh" pawl-wd19 "$W19" "$R19B" >/dev/null 2>&1 &
+  second=$!
+  waitfor bash -c '! kill -0 "$1" 2>/dev/null' _ "$second"
+  check "lock: a second watchdog for the same run exits at once" bash -c '! kill -0 "$2" 2>/dev/null && [ "$(ps -axo command= | grep -c "[w]atchdog.sh pawl-wd19 ")" = 1 ] && grep -q "already watches this run" "$1/watchdog.log"' _ "$W19" "$second"
+  # A stale lock whose pid now belongs to another run's watchdog does not keep this run unwatched
+  bash "$ROOT/pawl" stop wd19 >/dev/null 2>&1
+  PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19B" --goal x --name wd19 </dev/null >/dev/null 2>&1
+  waitfor test -s "$W19/watchdog.pid"
+  otherwd="$(cat "$W19/watchdog.pid")"; W19B="$AC_HOME/state/pawl-wd19b"
+  mkdir -p "$W19B/watchdog.lock"; echo "$otherwd" > "$W19B/watchdog.lock/pid"
+  tmux new-session -d -s pawl-wd19b "sleep 20"
+  NOTIFY_DRYRUN=1 WATCHDOG_INTERVAL=1 bash "$ROOT/watchdog.sh" pawl-wd19b "$W19B" >/dev/null 2>&1 &
+  taker=$!
+  waitfor grep -q "Watchdog started for pawl-wd19b" "$W19B/watchdog.log"
+  check "lock: a stale lock held by another run's watchdog is taken over" bash -c '[ "$(cat "$1/watchdog.lock/pid")" = "$2" ] && kill -0 "$2" && grep -q "Watchdog started for pawl-wd19b" "$1/watchdog.log" && ! grep -q "already watches" "$1/watchdog.log"' _ "$W19B" "$taker"
+  tmux kill-session -t =pawl-wd19b 2>/dev/null
+  bash "$ROOT/pawl" stop wd19 >/dev/null 2>&1
+  waitfor bash -c '[ "$(ps -axo command= | grep -c "[w]atchdog.sh pawl-wd19 ")" = 0 ]'
+  check "stop: no watchdog is left" [ "$(wdcount)" = 0 ]
+  waitfor bash -c '[ "$(ps -axo command= | grep -c "[w]atchdog.sh pawl-wd19b ")" = 0 ]'
   unset NOTIFY_DRYRUN
 fi
 mkdir -p "$AC_HOME/state/pawl-old19/notes"; echo x > "$AC_HOME/state/pawl-old19/watchdog.log"

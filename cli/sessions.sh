@@ -21,10 +21,19 @@ pick_session() { # optional name; otherwise the only running session
   if [ "$n" -eq 0 ]; then die "no pawl session is running."; fi
   die "several sessions are running, please specify a name: $(printf '%s' "$s" | tr '\n' ' ')"
 }
-watchdog_pid_alive() { # <state-dir>
+watchdog_pid_alive() { # <state-dir>: the pid in watchdog.pid is this run's watchdog (not a reused pid)
   local p
   p="$(cat "$1/watchdog.pid" 2>/dev/null || true)"
-  [ -n "$p" ] && kill -0 "$p" 2>/dev/null && grep -q 'watchdog.sh' < <(ps -p "$p" -o command= 2>/dev/null)
+  [ -n "$p" ] && kill -0 "$p" 2>/dev/null && grep -qF "watchdog.sh $(basename "$1") " < <(ps -p "$p" -o command= 2>/dev/null)
+}
+
+stop_watchdog() { # <state-dir>: end the run's watchdog (its sleep first, so it reacts), KILL after 5 s
+  watchdog_pid_alive "$1" || return 0
+  local wd; wd="$(cat "$1/watchdog.pid")"
+  pkill -TERM -P "$wd" 2>/dev/null || true
+  kill -TERM "$wd" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$wd" 2>/dev/null || return 0; sleep 0.5; done
+  kill -KILL "$wd" 2>/dev/null || true
 }
 
 session_repo() { # <session>: the repo of a run
