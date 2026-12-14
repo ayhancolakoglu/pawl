@@ -12,6 +12,19 @@
   `install.sh` puts `~/.local/bin` on PATH for bash as well as zsh and makes the ntfy topic without
   `openssl` if needed. The README lists the tested platforms and what each needs.
 
+## [0.6.0](https://github.com/ayhancolakoglu/pawl/compare/v0.5.1...v0.6.0) (2026-12-14)
+
+
+### Features
+
+* Linux on par with macOS (notify-send, install hints, bash PATH) ([#28](https://github.com/ayhancolakoglu/pawl/issues/28)) ([5029710](https://github.com/ayhancolakoglu/pawl/commit/5029710c4d25ba5216e2c1f4572cb6858fcec851))
+
+
+### Documentation
+
+* add CLAUDE.md and AGENTS.md for coding agents ([#31](https://github.com/ayhancolakoglu/pawl/issues/31)) ([05cb2f9](https://github.com/ayhancolakoglu/pawl/commit/05cb2f9872874d48c4e27e0871553ee8ac81b7b7))
+* split README into docs/, add SECURITY.md and stable interface ([#32](https://github.com/ayhancolakoglu/pawl/issues/32)) ([260dc42](https://github.com/ayhancolakoglu/pawl/commit/260dc42d0eb9a9e05c53171248d5b5f77cb255c6))
+
 ## [0.5.1](https://github.com/ayhancolakoglu/pawl/compare/v0.5.0...v0.5.1) (2026-12-14)
 
 
