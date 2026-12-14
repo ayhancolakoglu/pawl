@@ -7,6 +7,13 @@
   `install.sh` puts `~/.local/bin` on PATH for bash as well as zsh and makes the ntfy topic without
   `openssl` if needed. The README lists the tested platforms and what each needs.
 
+## [0.5.1](https://github.com/ayhancolakoglu/pawl/compare/v0.5.0...v0.5.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* never show an older release than the installed one as newest ([#26](https://github.com/ayhancolakoglu/pawl/issues/26)) ([896f8f3](https://github.com/ayhancolakoglu/pawl/commit/896f8f3250c6c8c1481ff01d2ccfb51959f40e7e))
+
 ## [0.5.0](https://github.com/ayhancolakoglu/pawl/compare/v0.4.0...v0.5.0) (2026-12-14)
 
 ### Highlights
