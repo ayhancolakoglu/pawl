@@ -19,6 +19,11 @@ COOLDOWN=600
 onoff_() { if [ "${1:-0}" = "1" ]; then echo on; else echo off; fi; }
 
 last_hash=""; same_since="$(date +%s)"; stall_sent=0; q_sent=0; last_cont=0; limit_sent=""; crash_sent=0
+# Usage limit: Claude Code does not go on by itself after the reset. The watchdog checks at the reset
+# time + LIMIT_BUFFER (or after LIMIT_FALLBACK when no reset time is on screen) and sends a continuation
+# prompt if the limit is still on screen; after that the normal stall alarm applies.
+LIMIT_BUFFER="$(ac_int "${AC_LIMIT_BUFFER:-}" 120)"; LIMIT_FALLBACK="$(ac_int "${AC_LIMIT_FALLBACK:-}" 3600)"
+limit_check_at=0; limit_resumed=0; limit_hash=""
 notify() { bash "$AC_BIN_DIR/notify.sh" "$1" "$2" || true; }
 wlog() { printf '%s %s\n' "$(ac_now)" "$*" >> "$SDIR/watchdog.log"; }
 state() { ac_set_run_state "$SDIR" "$@"; }
@@ -63,14 +68,34 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
     fi
   fi
 
-  # 2) Usage limit: say right away when it resets (once per reset time)
-  if grep -Eiq "$AC_LIMIT_RE" <<<"$tail15"; then
+  # 2) Usage limit: say right away when it resets (once per reset time), and wake Claude after it
+  in_limit=0; grep -Eiq "$AC_LIMIT_RE" <<<"$tail15" && in_limit=1
+  if [ "$in_limit" -eq 0 ] && [ -n "$limit_sent" ]; then
+    limit_sent=""; limit_check_at=0; limit_resumed=0       # the limit is off the screen: Claude went on
+  fi
+  if [ "$in_limit" -eq 1 ]; then
     reset="$(printf '%s' "$tail15" | ac_limit_reset)"
-    state limit "${reset:-reset time not shown}"
     if [ "$limit_sent" != "${reset:-?}" ]; then
-      limit_sent="${reset:-?}"; stall_sent=1
-      wlog "Usage limit reached (${reset:-reset time not shown})"
-      notify "pawl: usage limit ($NAME)" "Claude's usage limit is reached${reset:+ ($reset)}. The run waits and goes on after the reset; nothing to do."
+      limit_sent="${reset:-?}"; stall_sent=1; limit_resumed=0; limit_hash="$hash"
+      at="$(ac_limit_epoch "$reset" "$now")"
+      if [ -n "$at" ]; then limit_check_at=$((at + LIMIT_BUFFER)); else limit_check_at=$((now + LIMIT_FALLBACK)); fi
+      wlog "Usage limit reached (${reset:-reset time not shown}); checking again at $(ac_epoch_time "$limit_check_at")"
+      notify "pawl: usage limit ($NAME)" "Claude's usage limit is reached${reset:+ ($reset)}. pawl sends a continuation prompt after the reset (at $(ac_epoch_time "$limit_check_at")) and tells you if the run does not go on."
+    fi
+    if [ "$limit_resumed" -eq 0 ] && [ "$now" -ge "$limit_check_at" ] && [ "$hash" != "$limit_hash" ]; then
+      # The screen changed since the limit, the text is still in view: Claude went on (or you did)
+      limit_resumed=1; stall_sent=0
+      wlog "Usage limit should be over: Claude is working again"
+    elif [ "$limit_resumed" -eq 0 ] && [ "$now" -ge "$limit_check_at" ]; then
+      # Still the same limit screen after the reset: Claude did not go on by itself
+      limit_resumed=1; stall_sent=0; same_since="$now"; last_cont="$now"
+      tmux send-keys -t "=$SESS:" -l "$CONTINUE_PROMPT"
+      sleep 1
+      tmux send-keys -t "=$SESS:" Enter
+      wlog "Usage limit should be over: continuation prompt sent"
+      state working "continuation prompt sent after the usage limit"
+    elif [ "$limit_resumed" -eq 0 ]; then
+      state limit "${reset:-reset time not shown}"
     fi
   # 3) Dialogs: access questions are never answered, harmless ones are closed (AUTO_DISMISS=1)
   elif grep -Eq "$AC_DIALOG_ACCESS_RE" <<<"$tail15"; then

@@ -48,7 +48,7 @@ The watchdog sorts what Claude Code shows on screen:
 
 - **Harmless popups** (plugin/LSP recommendations, "what's new", release notes, feedback surveys) are closed with `Esc` once the screen has stood still for one interval (`AUTO_DISMISS=1`, the default). Each is logged and notified once. With `AUTO_DISMISS=0` you are notified instead.
 - **Anything that grants access** (workspace trust, folder trust, permission questions) is never answered automatically. You are notified right away with the question.
-- **Usage limit**: you are told right away, with the reset time if Claude Code shows one. The run goes on by itself after the reset.
+- **Usage limit**: you are told right away, with the reset time if Claude Code shows one. Claude Code does not go on by itself after the reset: a few minutes after the reset time (after an hour if no reset time is shown) the watchdog sends a continuation prompt if the limit is still on screen. If the screen then stays unchanged, you get the usual "Is Claude stuck?" notification after `STALL_MINUTES`.
 
 `pawl status` and the dashboard show the run's state: working, waiting for you (with the question), usage limit, looks finished, stopped, crashed (Claude Code exited with an error, you are notified) or ended.
 
@@ -111,7 +111,7 @@ The watchdog checks the session every `WATCHDOG_INTERVAL` seconds (default 120) 
 | "Automatic continuation had stopped - continuation prompt sent." | Claude Code showed "Automatic continue stopped"; at most every 10 min, not after `--after-milestone` |
 | "pawl: needs you" | Claude Code asks for a permission or shows a question (right away, through the Notification hook or the screen) |
 | "Closed a dialog in Claude Code …" | A harmless popup was closed with `Esc` (once per kind, see [Dialogs and run states](#dialogs-and-run-states)) |
-| "usage limit" | The usage limit is on screen; says when it resets |
+| "usage limit" | The usage limit is on screen; says when it resets and when pawl sends a continuation prompt |
 | "crashed" | Claude Code exited with an error code |
 | "Looks finished: checks passed and no change for N min. … Stop it with: pawl stop …" | No screen change for `STALL_MINUTES` (default 25) and the checks passed for the current repo state; includes the review result |
 | "No screen change for N min. Is Claude stuck?" | No screen change for `STALL_MINUTES` otherwise |

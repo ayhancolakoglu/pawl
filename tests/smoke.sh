@@ -781,6 +781,17 @@ check "pawl permissions without a terminal does not hang" bash -c '! bash "$1" p
 rm -f "$AC_HOME/repos/perm18.env"
 OUT="$(bash -c '. "$1"; printf "%s\n" "Claude usage limit reached." "Your limit resets at 5pm (Europe/Berlin)." | ac_limit_reset' _ "$ROOT/lib.sh")"
 check "usage limit: the reset time is read from the screen" grep -q 'resets at 5pm (Europe/Berlin)' <<<"$OUT"
+OUT="$(bash -c '. "$1"; n=$(date +%s); e=$(ac_limit_epoch "resets in 2 hours" "$n"); echo $((e - n))' _ "$ROOT/lib.sh")"
+check "usage limit: 'resets in 2 hours' is two hours from now" [ "$OUT" = 7200 ]
+OUT="$(bash -c '. "$1"; n=$(date +%s); e=$(ac_limit_epoch "resets at 5pm (Europe/Berlin)" "$n"); echo $((e - n))' _ "$ROOT/lib.sh")"
+check "usage limit: a clock time is its next occurrence" bash -c '[ "$1" -ge -3600 ] && [ "$1" -le 82800 ]' _ "$OUT"
+OUT="$(bash -c '. "$1"; n=$(date +%s); e=$(ac_limit_epoch "resets at $(perl -e "@t=localtime(time-7200); printf q(%d:%02d), \$t[2], \$t[1]")" "$n"); echo $((e - n))' _ "$ROOT/lib.sh")"
+check "usage limit: a clock time two hours ago means tomorrow" bash -c '[ "$1" -gt 75000 ]' _ "$OUT"
+check "usage limit: 'in 2h 30m' adds up" bash -c '. "$1"; n=1000000; [ "$(ac_limit_epoch "resets in 2h 30m" $n)" = $((n + 9000)) ]' _ "$ROOT/lib.sh"
+check "usage limit: the time zone on screen counts (UTC vs Asia/Tokyo is 9 h)" bash -c '. "$1"; n=$(date +%s); u=$(ac_limit_epoch "resets 5pm (UTC)" $n); t=$(ac_limit_epoch "resets 5pm (Asia/Tokyo)" $n); [ $(( ((u - t) % 86400 + 86400) % 86400 )) = 32400 ]' _ "$ROOT/lib.sh"
+OUT="$(bash -c '. "$1"; n=$(date +%s); d=$(perl -MPOSIX -e "print strftime(q(%b %d), localtime(time + 3 * 86400))"); txt=$(printf "Weekly limit reached - resets %s, 5pm\n" "$d" | ac_limit_reset); e=$(ac_limit_epoch "$txt" $n); echo $(( (e - n) / 3600 ))' _ "$ROOT/lib.sh")"
+check "usage limit: a date on screen ('Dec 20, 5pm') is that day" bash -c '[ "$1" -ge 48 ] && [ "$1" -le 96 ]' _ "$OUT"
+check "usage limit: no time on screen gives no reset time" bash -c '. "$1"; [ -z "$(ac_limit_epoch "" 1000)" ]' _ "$ROOT/lib.sh"
 N18="pawl-nh18"; mkdir -p "$AC_HOME/state/$N18"
 printf '{"message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"}' | NOTIFY_DRYRUN=1 AC_SESSION="$N18" bash "$ROOT/notify-hook.sh"
 check "notification hook: a permission prompt is logged and you are told once" bash -c 'grep -q "Claude Code asks (permission_prompt): Claude needs your permission" "$1/watchdog.log" && [ -s "$1/asked-notified" ] && grep -q "^waiting" "$1/run-state"' _ "$AC_HOME/state/$N18"
@@ -797,6 +808,30 @@ if command -v tmux >/dev/null 2>&1; then
   check "dialogs: a permission question is never answered, you are told" bash -c 'grep -q "Access question on screen (not answered automatically): Do you want to proceed" "$1/watchdog.log" && ! grep -q "closed automatically" "$1/watchdog.log"' _ "$AC_HOME/state/pawl-wd18b"
   wd18 pawl-wd18c $'Claude usage limit reached. Your limit resets at 5pm (Europe/Berlin).\n'
   check "usage limit: logged with the reset time" grep -q 'Usage limit reached (resets at 5pm' "$AC_HOME/state/pawl-wd18c/watchdog.log"
+  # After the reset Claude does not go on by itself: the watchdog must notice and send a continuation
+  # prompt, and if the screen then stays frozen, raise the stall alarm (no silent hang).
+  wd18limit() { # <session> <screen text> [extra env...]: limit screen; the pane records what is typed
+    local s="$1" d="$AC_HOME/state/$1" txt="$2"; shift 2; mkdir -p "$d"
+    tmux kill-session -t "=$s" 2>/dev/null
+    tmux new-session -d -s "$s" -x 120 -y 30 "printf '%s' '$txt'; cat > '$d/typed.txt'"
+    env "$@" NOTIFY_DRYRUN=1 WATCHDOG_INTERVAL=1 STALL_MINUTES=0 bash "$ROOT/watchdog.sh" "$s" "$d" >/dev/null 2>&1 &
+    sleep 6; tmux kill-session -t "=$s" 2>/dev/null; wait 2>/dev/null
+  }
+  wd18limit pawl-wd18h $'Claude usage limit reached. Your limit resets in 3 hours.\n'
+  check "usage limit: before the reset nothing is sent and there is no stall alarm" bash -c '[ ! -s "$1/typed.txt" ] && grep -q "Usage limit reached" "$1/watchdog.log" && ! grep -Eq "continuation prompt sent|No screen change" "$1/watchdog.log"' _ "$AC_HOME/state/pawl-wd18h"
+  wd18limit pawl-wd18f $'Claude usage limit reached.\n' AC_LIMIT_FALLBACK=2
+  check "usage limit without a reset time: continuation prompt after the fixed wait" bash -c 'grep -q "continue working" "$1/typed.txt" && grep -q "Usage limit should be over" "$1/watchdog.log"' _ "$AC_HOME/state/pawl-wd18f"
+  check "usage limit: after the prompt the stall alarm is armed again (fires with STALL_MINUTES=0)" awk '/Usage limit should be over/{f=1} f&&/No screen change/{ok=1} END{exit !ok}' "$AC_HOME/state/pawl-wd18f/watchdog.log"
+  wd18limit pawl-wd18i $'Claude usage limit reached.\n' AC_LIMIT_FALLBACK=soon AC_LIMIT_BUFFER=2m
+  check "usage limit: bad AC_LIMIT_* values fall back to the defaults, the watchdog keeps running" bash -c 'grep -q "checking again at" "$1/watchdog.log" && ! grep -q "continuation prompt sent" "$1/watchdog.log" && [ ! -s "$1/typed.txt" ]' _ "$AC_HOME/state/pawl-wd18i"
+  d18="$AC_HOME/state/pawl-wd18j"; mkdir -p "$d18"; tmux kill-session -t =pawl-wd18j 2>/dev/null
+  tmux new-session -d -s pawl-wd18j -x 120 -y 30 "printf 'Claude usage limit reached.\n'; i=0; while :; do i=\$((i+1)); printf '\rWorking %s' \$i; sleep 0.3; done"
+  AC_LIMIT_FALLBACK=1 NOTIFY_DRYRUN=1 WATCHDOG_INTERVAL=1 bash "$ROOT/watchdog.sh" pawl-wd18j "$d18" >/dev/null 2>&1 &
+  sleep 5; tmux kill-session -t =pawl-wd18j 2>/dev/null; wait 2>/dev/null
+  check "usage limit: no prompt is typed while Claude is working again" bash -c 'grep -q "Claude is working again" "$1/watchdog.log" && ! grep -q "continuation prompt sent" "$1/watchdog.log"' _ "$d18"
+  past="$(perl -e '@t=localtime(time-120); printf "%d:%02d", $t[2], $t[1]')"
+  wd18limit pawl-wd18g "Claude usage limit reached. Your limit resets at $past." AC_LIMIT_BUFFER=0
+  check "usage limit: a reset time that has passed gets a continuation prompt" grep -q "continue working" "$AC_HOME/state/pawl-wd18g/typed.txt"
   mkdir -p "$AC_HOME/state/pawl-wd18d"; echo 1 > "$AC_HOME/state/pawl-wd18d/claude-exit"
   wd18 pawl-wd18d $'claude exited (exit 1). This window closes in 30 s.\n'
   check "run state: claude exiting with an error is 'crashed'" grep -q '^crashed' "$AC_HOME/state/pawl-wd18d/run-state"

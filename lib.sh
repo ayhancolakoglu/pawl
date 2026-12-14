@@ -556,10 +556,51 @@ ac_screen_class() {
 
 # ac_limit_reset <screen-text on stdin>: the reset time Claude Code shows for a usage limit, or nothing
 ac_limit_reset() {
-  grep -Eio '(resets?|reset at|available again)( at| in)? [0-9]{1,2}(:[0-9]{2})? ?([ap]m)?( \([^)]*\))?|try again (at|in) [^.]*' | tail -n 1
+  grep -Eio '(resets?|reset at|available again)( at| in| on)? ([a-z]{3,9}\.? [0-9]{1,2},? (at )?)?[0-9]{1,2}(:[0-9]{2})? ?([ap]m|hours?|hrs?|h|minutes?|mins?|m)?( (and )?[0-9]{1,2} ?(minutes?|mins?|m))?( \([^)]*\))?|try again (at|in) [^.]*' | tail -n 1
 }
 
-# ac_set_run_state <state-dir> <state> [detail]: working | waiting | limit | finished | stopped | crashed
+# ac_epoch_time <seconds since the epoch>: local "HH:MM" (macOS and Linux date differ)
+ac_epoch_time() { perl -MPOSIX -e 'print strftime("%H:%M", localtime($ARGV[0]))' "$1"; }
+
+# ac_limit_epoch <reset text> <now>: the reset as seconds since the epoch, or nothing if it can't be read.
+# "in 2 hours", "in 2h 30m", "in 30 minutes" count from now; a clock time ("5pm", "17:30", with an
+# optional "(Area/City)" or "(UTC)" time zone) is its next occurrence, or today's if it passed less than
+# an hour ago; with a date ("Dec 20, 5pm", "Oct 9 at 10:30am") it is that day.
+ac_limit_epoch() {
+  perl -MPOSIX -e '
+    my ($t, $now) = @ARGV; $t //= "";
+    if ($t =~ /\bin\s+(\d+)\s*(hours?|hrs?|h|minutes?|mins?|m)\b(?:\s*(?:and\s*)?(\d+)\s*(?:minutes?|mins?|m)\b)?/i) {
+      my ($n, $unit, $more) = ($1, lc $2, $3 // 0);
+      print $now + $n * ($unit =~ /^m/ ? 60 : 3600) + $more * 60; exit;
+    }
+    my %mon = (jan=>0, feb=>1, mar=>2, apr=>3, may=>4, jun=>5, jul=>6, aug=>7, sep=>8, oct=>9, nov=>10, dec=>11);
+    my ($md, $dd);                                       # an optional date: "Dec 20, 5pm"
+    if ($t =~ /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})\b,?/i) {
+      ($md, $dd) = ($mon{lc $1}, $2); $t = $'"'"';
+    }
+    exit unless $t =~ /\b(\d{1,2})(?::(\d{2}))?\s*([ap]m)?\b/i;
+    my ($h, $m, $ap) = ($1, $2, lc($3 // ""));
+    exit unless defined $m || $ap;                       # a bare number is not a time
+    $m //= 0;
+    exit if $h > 23 || $m > 59 || ($ap && ($h < 1 || $h > 12));
+    $h = $h % 12 + ($ap eq "pm" ? 12 : 0) if $ap;
+    my ($tz) = $ARGV[0] =~ /\(([A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)*)\)/;
+    $tz = "UTC" if $tz && $tz =~ /^(UTC|GMT)$/i;
+    if ($tz && -e "/usr/share/zoneinfo/$tz") { $ENV{TZ} = $tz; POSIX::tzset(); }
+    my @l = localtime($now);
+    if (defined $md) {                                   # this year, or next year if it has passed
+      my $e = POSIX::mktime(0, $m, $h, $dd, $md, $l[5], 0, 0, -1);
+      $e = POSIX::mktime(0, $m, $h, $dd, $md, $l[5] + 1, 0, 0, -1) if $e < $now - 3600;
+      print $e; exit;
+    }
+    my $e = POSIX::mktime(0, $m, $h, $l[3], $l[4], $l[5], 0, 0, -1);
+    $e += 86400 while $e < $now - 3600;                  # more than an hour ago: tomorrow
+    $e -= 86400 while $e > $now + 82800;
+    print $e;
+  ' "$1" "$2" 2>/dev/null
+}
+
+# ac_set_run_state <state-dir> <state> [detail]: working | waiting | limit | idle | finished | stopped | ended | crashed
 ac_set_run_state() { printf '%s\t%s\t%s\n' "$2" "$(ac_now)" "${3:-}" > "$1/run-state"; }
 
 # ---------------------------------------------------------------------------------------------------
