@@ -1,0 +1,22 @@
+name: PR title
+
+# Pull requests are squash-merged and the title becomes the commit on main, so the title must follow
+# Conventional Commits. release-please reads these commits to pick the next version.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    name: Conventional Commits title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: bash scripts/check-commit-msg.sh --title "$TITLE"
