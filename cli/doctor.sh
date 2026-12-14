@@ -41,7 +41,7 @@ cmd_doctor() {
   if [ "$UPDATE_CHECK" = "1" ]; then
     ac_update_refresh
     if [ -n "$(ac_update_available)" ]; then echo "update   $(update_notice)"
-    else echo "OK       pawl $AC_VERSION$([ -n "$(cut -f2 "$AC_UPDATE_FILE" 2>/dev/null)" ] && echo " (newest release: $(cut -f2 "$AC_UPDATE_FILE"))")"; fi
+    else echo "OK       pawl $AC_VERSION$([ -n "$(ac_update_latest)" ] && echo " (newest release: $(ac_update_latest))")"; fi
   fi
   local est w
   est="$(ac_hook_estimate "$AC_STATE_ROOT/none")"

@@ -640,6 +640,9 @@ ac_update_refresh() {
   [ "${UPDATE_CHECK:-1}" = "1" ] || return 0
   now="$(date +%s)"
   last="$(cut -f1 "$AC_UPDATE_FILE" 2>/dev/null || echo 0)"
+  latest="$(cut -f2 "$AC_UPDATE_FILE" 2>/dev/null || true)"
+  # A saved result older than the installed version (you just updated) is out of date: ask again
+  if [ -n "$latest" ] && [ "$AC_VERSION" != unknown ] && ! ac_version_ge "$latest" "$AC_VERSION"; then last=0; fi
   if [ "${1:-}" != "--force" ] && [ $((now - ${last:-0})) -lt 86400 ] 2>/dev/null; then return 0; fi
   command -v curl >/dev/null 2>&1 || return 0
   latest="$(curl -fsSL --max-time 5 -H 'Accept: application/vnd.github+json' \
@@ -648,6 +651,14 @@ ac_update_refresh() {
   mkdir -p "$AC_HOME"
   if [ -n "$latest" ]; then printf '%s\t%s\n' "$now" "${latest#v}" > "$AC_UPDATE_FILE"
   else printf '%s\t%s\n' "$now" "$(cut -f2 "$AC_UPDATE_FILE" 2>/dev/null)" > "$AC_UPDATE_FILE"; fi
+}
+
+# ac_update_latest: the newest release from the last check, never older than the installed version
+ac_update_latest() {
+  local latest
+  latest="$(cut -f2 "$AC_UPDATE_FILE" 2>/dev/null || true)"
+  [ -n "$latest" ] || return 0
+  if [ "$AC_VERSION" != unknown ] && ! ac_version_ge "$latest" "$AC_VERSION"; then echo "$AC_VERSION"; else echo "$latest"; fi
 }
 
 # ac_update_available: prints the newer version if the last check found one, else nothing
