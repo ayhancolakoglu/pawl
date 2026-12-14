@@ -6983,7 +6983,7 @@ Error generating stack: ` + x.message + `
       function markRetryLaneIfNotHydrated(fiber, retryLane) {
         markRetryLaneImpl(fiber, retryLane), (fiber = fiber.alternate) && markRetryLaneImpl(fiber, retryLane);
       }
-      var exports2 = {}, React13 = require_react(), Scheduler2 = require_scheduler(), assign = Object.assign, REACT_LEGACY_ELEMENT_TYPE = /* @__PURE__ */ Symbol.for("react.element"), REACT_ELEMENT_TYPE = /* @__PURE__ */ Symbol.for("react.transitional.element"), REACT_PORTAL_TYPE = /* @__PURE__ */ Symbol.for("react.portal"), REACT_FRAGMENT_TYPE = /* @__PURE__ */ Symbol.for("react.fragment"), REACT_STRICT_MODE_TYPE = /* @__PURE__ */ Symbol.for("react.strict_mode"), REACT_PROFILER_TYPE = /* @__PURE__ */ Symbol.for("react.profiler"), REACT_CONSUMER_TYPE = /* @__PURE__ */ Symbol.for("react.consumer"), REACT_CONTEXT_TYPE = /* @__PURE__ */ Symbol.for("react.context"), REACT_FORWARD_REF_TYPE = /* @__PURE__ */ Symbol.for("react.forward_ref"), REACT_SUSPENSE_TYPE = /* @__PURE__ */ Symbol.for("react.suspense"), REACT_SUSPENSE_LIST_TYPE = /* @__PURE__ */ Symbol.for("react.suspense_list"), REACT_MEMO_TYPE = /* @__PURE__ */ Symbol.for("react.memo"), REACT_LAZY_TYPE = /* @__PURE__ */ Symbol.for("react.lazy"), REACT_ACTIVITY_TYPE = /* @__PURE__ */ Symbol.for("react.activity"), REACT_MEMO_CACHE_SENTINEL = /* @__PURE__ */ Symbol.for("react.memo_cache_sentinel"), MAYBE_ITERATOR_SYMBOL = Symbol.iterator, REACT_CLIENT_REFERENCE = /* @__PURE__ */ Symbol.for("react.client.reference"), isArrayImpl = Array.isArray, ReactSharedInternals = React13.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE, rendererVersion = $$$config.rendererVersion, rendererPackageName = $$$config.rendererPackageName, extraDevToolsConfig = $$$config.extraDevToolsConfig, getPublicInstance = $$$config.getPublicInstance, getRootHostContext = $$$config.getRootHostContext, getChildHostContext = $$$config.getChildHostContext, prepareForCommit = $$$config.prepareForCommit, resetAfterCommit = $$$config.resetAfterCommit, createInstance = $$$config.createInstance;
+      var exports2 = {}, React12 = require_react(), Scheduler2 = require_scheduler(), assign = Object.assign, REACT_LEGACY_ELEMENT_TYPE = /* @__PURE__ */ Symbol.for("react.element"), REACT_ELEMENT_TYPE = /* @__PURE__ */ Symbol.for("react.transitional.element"), REACT_PORTAL_TYPE = /* @__PURE__ */ Symbol.for("react.portal"), REACT_FRAGMENT_TYPE = /* @__PURE__ */ Symbol.for("react.fragment"), REACT_STRICT_MODE_TYPE = /* @__PURE__ */ Symbol.for("react.strict_mode"), REACT_PROFILER_TYPE = /* @__PURE__ */ Symbol.for("react.profiler"), REACT_CONSUMER_TYPE = /* @__PURE__ */ Symbol.for("react.consumer"), REACT_CONTEXT_TYPE = /* @__PURE__ */ Symbol.for("react.context"), REACT_FORWARD_REF_TYPE = /* @__PURE__ */ Symbol.for("react.forward_ref"), REACT_SUSPENSE_TYPE = /* @__PURE__ */ Symbol.for("react.suspense"), REACT_SUSPENSE_LIST_TYPE = /* @__PURE__ */ Symbol.for("react.suspense_list"), REACT_MEMO_TYPE = /* @__PURE__ */ Symbol.for("react.memo"), REACT_LAZY_TYPE = /* @__PURE__ */ Symbol.for("react.lazy"), REACT_ACTIVITY_TYPE = /* @__PURE__ */ Symbol.for("react.activity"), REACT_MEMO_CACHE_SENTINEL = /* @__PURE__ */ Symbol.for("react.memo_cache_sentinel"), MAYBE_ITERATOR_SYMBOL = Symbol.iterator, REACT_CLIENT_REFERENCE = /* @__PURE__ */ Symbol.for("react.client.reference"), isArrayImpl = Array.isArray, ReactSharedInternals = React12.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE, rendererVersion = $$$config.rendererVersion, rendererPackageName = $$$config.rendererPackageName, extraDevToolsConfig = $$$config.extraDevToolsConfig, getPublicInstance = $$$config.getPublicInstance, getRootHostContext = $$$config.getRootHostContext, getChildHostContext = $$$config.getChildHostContext, prepareForCommit = $$$config.prepareForCommit, resetAfterCommit = $$$config.resetAfterCommit, createInstance = $$$config.createInstance;
       $$$config.cloneMutableInstance;
       var appendInitialChild = $$$config.appendInitialChild, finalizeInitialChildren = $$$config.finalizeInitialChildren, shouldSetTextContent = $$$config.shouldSetTextContent, createTextInstance = $$$config.createTextInstance;
       $$$config.cloneMutableTextInstance;
@@ -16209,8 +16209,12 @@ var import_react28 = __toESM(require_react(), 1);
 // src/main.tsx
 import { spawnSync as spawnSync2 } from "node:child_process";
 
-// src/App.tsx
+// src/Dashboard.tsx
 var import_react30 = __toESM(require_react(), 1);
+import { createHash } from "node:crypto";
+
+// src/exit.ts
+var fittedSessions = /* @__PURE__ */ new Set();
 
 // src/prompt.tsx
 var import_react29 = __toESM(require_react(), 1);
@@ -16884,10 +16888,7 @@ function CommandMenu({ api, width }) {
   ] }, m.label)) });
 }
 
-// src/App.tsx
-import { createHash } from "node:crypto";
-var import_jsx_runtime2 = __toESM(require_jsx_runtime(), 1);
-var fittedSessions = /* @__PURE__ */ new Set();
+// src/ui/format.ts
 function hhmm(d) {
   return d ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "";
 }
@@ -16896,7 +16897,22 @@ function ago(d, now = Date.now()) {
   let s = Math.max(0, Math.round((now - d.getTime()) / 1e3));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 86400)}d`;
 }
-var toneColor = { ok: "green", bad: "red", warn: "yellow", busy: "cyan", off: "gray" }, toneIcon = { ok: "\u2713", bad: "\u2717", warn: "!", busy: "\u25D0", off: "\u25CB" };
+function wrapLines(lines, width) {
+  if (width < 4) return lines;
+  let out = [];
+  for (let raw of lines) {
+    let line = raw.replace(/\t/g, "    ").replace(/\r/g, "");
+    if (line.length <= width) {
+      out.push(line);
+      continue;
+    }
+    for (let i = 0; i < line.length; i += width) out.push(line.slice(i, i + width));
+  }
+  return out;
+}
+
+// src/ui/tone.tsx
+var import_jsx_runtime2 = __toESM(require_jsx_runtime(), 1), toneColor = { ok: "green", bad: "red", warn: "yellow", busy: "cyan", off: "gray" }, toneIcon = { ok: "\u2713", bad: "\u2717", warn: "!", busy: "\u25D0", off: "\u25CB" };
 function Badge({ tone, label }) {
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { color: toneColor[tone], children: [
     toneIcon[tone],
@@ -16904,9 +16920,13 @@ function Badge({ tone, label }) {
     label
   ] });
 }
+var FLASH_COLOR = { ok: "green", bad: "red", warn: "yellow" };
+
+// src/ui/StatusBar.tsx
+var import_jsx_runtime3 = __toESM(require_jsx_runtime(), 1);
 function Field({ name, children }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { marginRight: 3, flexShrink: 0, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: `${name} ` }),
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Box_default, { marginRight: 3, flexShrink: 0, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { dimColor: !0, children: `${name} ` }),
     children
   ] });
 }
@@ -16949,13 +16969,13 @@ function reviewTone(state) {
 }
 function ReviewField({ status, meta }) {
   let r = status.review;
-  return r.state === "off" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: "off", label: "off" }) : r.state === "none" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: "off", label: `${meta.reviewer}: not run yet` }) : r.state === "running" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: "busy", label: `${meta.reviewer} running\u2026` }) : r.state === "nodiff" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: "ok", label: "no diff" }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { children: [
-    r.reviewers.map((rv, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { marginRight: i < r.reviewers.length - 1 ? 1 : 0, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { color: toneColor[rv.verdict === "SKIPPED" ? "off" : reviewTone(rv.verdict)], children: [
+  return r.state === "off" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Badge, { tone: "off", label: "off" }) : r.state === "none" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Badge, { tone: "off", label: `${meta.reviewer}: not run yet` }) : r.state === "running" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Badge, { tone: "busy", label: `${meta.reviewer} running\u2026` }) : r.state === "nodiff" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Badge, { tone: "ok", label: "no diff" }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Box_default, { children: [
+    r.reviewers.map((rv, i) => /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Box_default, { marginRight: i < r.reviewers.length - 1 ? 1 : 0, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Text, { color: toneColor[rv.verdict === "SKIPPED" ? "off" : reviewTone(rv.verdict)], children: [
       rv.name.split(" ")[0],
       " ",
       rv.verdict === "SKIPPED" ? "skipped" : rv.verdict
     ] }) }, rv.name)),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { dimColor: !0, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Text, { dimColor: !0, children: [
       " ",
       hhmm(r.at)
     ] })
@@ -16982,50 +17002,52 @@ function pushBadge(status) {
 }
 function StatusBar({ meta, status, activity, now, width }) {
   let [ct, cl] = claudeTone(status, activity, now), [vt, vl] = verifyBadge(status), [pt, pl] = pushBadge(status), g = status.git, hookTone = status.hookBlocks >= meta.maxHookBlocks ? "bad" : status.hookBlocks > 0 ? "warn" : "ok";
-  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", borderStyle: "round", borderColor: ACCENT, paddingX: 1, width, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B pawl" }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Box_default, { flexDirection: "column", borderStyle: "round", borderColor: ACCENT, paddingX: 1, width, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B pawl" }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Text, { children: [
         " ",
         meta.session
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: "  \xB7  " }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: !0, children: repoName(meta) }),
-      g.branch ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: "cyan", children: ` (${g.branch})` }) : null,
-      g.commits !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: `  \xB7  ${g.commits} commit${g.commits === 1 ? "" : "s"} since start` }) : null,
-      g.dirty ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: `  \xB7  ${g.dirty} changed` }) : null
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { dimColor: !0, children: "  \xB7  " }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { bold: !0, children: repoName(meta) }),
+      g.branch ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { color: "cyan", children: ` (${g.branch})` }) : null,
+      g.commits !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { dimColor: !0, children: `  \xB7  ${g.commits} commit${g.commits === 1 ? "" : "s"} since start` }) : null,
+      g.dirty ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { dimColor: !0, children: `  \xB7  ${g.dirty} changed` }) : null
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { marginRight: 1, flexShrink: 0, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: "goal" }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { wrap: "truncate-end", children: meta.goal ?? "\u2014" })
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Box_default, { marginRight: 1, flexShrink: 0, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { dimColor: !0, children: "goal" }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { wrap: "truncate-end", children: meta.goal ?? "\u2014" })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { name: "Claude", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: ct, label: cl }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { name: "Checks", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: vt, label: vl }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { name: "Review", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(ReviewField, { status, meta }) })
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Field, { name: "Claude", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Badge, { tone: ct, label: cl }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Field, { name: "Checks", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Badge, { tone: vt, label: vl }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Field, { name: "Review", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(ReviewField, { status, meta }) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { name: "Push", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: pt, label: pl }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { name: "Watchdog", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Badge, { tone: status.watchdog ? "ok" : status.alive ? "bad" : "off", label: status.watchdog ? "on" : "off" }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Field, { name: "Blocks", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { color: toneColor[hookTone], children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Field, { name: "Push", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Badge, { tone: pt, label: pl }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Field, { name: "Watchdog", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Badge, { tone: status.watchdog ? "ok" : status.alive ? "bad" : "off", label: status.watchdog ? "on" : "off" }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Field, { name: "Blocks", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Text, { color: toneColor[hookTone], children: [
           status.hookBlocks,
           "/",
           meta.maxHookBlocks
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: " checks \xB7 " }),
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { color: status.reviewBlocks > 0 ? "yellow" : void 0, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { dimColor: !0, children: " checks \xB7 " }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Text, { color: status.reviewBlocks > 0 ? "yellow" : void 0, children: [
           status.reviewBlocks,
           "/",
           meta.maxReviewBlocks
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: " review" })
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { dimColor: !0, children: " review" })
       ] }),
-      status.stopRequested ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: "yellow", children: "\u25A0 stop after milestone requested" }) : null
+      status.stopRequested ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { color: "yellow", children: "\u25A0 stop after milestone requested" }) : null
     ] })
   ] });
 }
-var TABS = [
+
+// src/ui/tabs.tsx
+var import_jsx_runtime4 = __toESM(require_jsx_runtime(), 1), TABS = [
   { id: "claude", label: "Claude" },
   { id: "checks", label: "Checks" },
   { id: "review", label: "Review" },
@@ -17039,32 +17061,19 @@ function tabTone(id, status) {
   if (id === "push") return status.push.state === "off" ? void 0 : pushBadge(status)[0];
 }
 function TabBar({ tab: tab2, status }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { paddingX: 1, children: TABS.map((t, i) => {
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Box_default, { paddingX: 1, children: TABS.map((t, i) => {
     let active = t.id === tab2, tone = tabTone(t.id, status);
-    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { marginRight: 1, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { inverse: active, bold: active, color: active ? ACCENT : void 0, dimColor: !active, children: ` ${i + 1} ${t.label} ` }),
-      tone && tone !== "off" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: toneColor[tone], children: toneIcon[tone] }) : null
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Box_default, { marginRight: 1, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Text, { inverse: active, bold: active, color: active ? ACCENT : void 0, dimColor: !active, children: ` ${i + 1} ${t.label} ` }),
+      tone && tone !== "off" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Text, { color: toneColor[tone], children: toneIcon[tone] }) : null
     ] }, t.id);
   }) });
 }
-function wrapLines(lines, width) {
-  if (width < 4) return lines;
-  let out = [];
-  for (let raw of lines) {
-    let line = raw.replace(/\t/g, "    ").replace(/\r/g, "");
-    if (line.length <= width) {
-      out.push(line);
-      continue;
-    }
-    for (let i = 0; i < line.length; i += width) out.push(line.slice(i, i + width));
-  }
-  return out;
-}
 function ScrollView({ lines, height, offset, empty }) {
   if (lines.length === 0)
-    return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { height, paddingX: 1, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: empty ?? "(empty)" }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Box_default, { height, paddingX: 1, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Text, { dimColor: !0, children: empty ?? "(empty)" }) });
   let end = Math.max(0, lines.length - offset), start = Math.max(0, end - height), view = lines.slice(start, end);
-  return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { flexDirection: "column", height, paddingX: 1, overflow: "hidden", children: view.map((l, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { wrap: "truncate-end", children: l === "" ? " " : l }, start + i)) });
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Box_default, { flexDirection: "column", height, paddingX: 1, overflow: "hidden", children: view.map((l, i) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Text, { wrap: "truncate-end", children: l === "" ? " " : l }, start + i)) });
 }
 function colorLogLine(line) {
   return /^(OK {2}|RESULT: PASSED|VERDICT: OK)/.test(line) ? `\x1B[32m${line}\x1B[39m` : /^(FAIL |RESULT: FAILED|VERDICT: ISSUES|Reviewer failed|RESULT: no usable)/.test(line) ? `\x1B[31m${line}\x1B[39m` : /^(== |## )/.test(line) ? `\x1B[1m${line}\x1B[22m` : /^Note:/.test(line) ? `\x1B[33m${line}\x1B[39m` : line;
@@ -17092,7 +17101,9 @@ function tabLines(tab2, meta, status) {
       return { lines: [], empty: "" };
   }
 }
-var FLASH_COLOR = { ok: "green", bad: "red", warn: "yellow" };
+
+// src/Dashboard.tsx
+var import_jsx_runtime5 = __toESM(require_jsx_runtime(), 1);
 function Dashboard({ session, cols, rows, interactive: interactive2 = !0, initialTab = "claude", onExit }) {
   let [meta, setMeta] = (0, import_react30.useState)(() => loadMeta(session)), isAlive = () => tmuxSessions().includes(session), [status, setStatus] = (0, import_react30.useState)(() => readStatus(meta, isAlive())), [pane, setPane] = (0, import_react30.useState)(() => capturePane(session)), activity = (0, import_react30.useRef)({ changedAt: Date.now(), prompt: !1 }), lastHash = (0, import_react30.useRef)(""), [now, setNow] = (0, import_react30.useState)(Date.now()), [tab2, setTab] = (0, import_react30.useState)(initialTab), [offset, setOffset] = (0, import_react30.useState)(0), [output, setOutput] = (0, import_react30.useState)(null), [flash, setFlash] = (0, import_react30.useState)(null), [tick, setTick] = (0, import_react30.useState)(0), flashTimer = (0, import_react30.useRef)(void 0), { exit } = use_app_default(), done = (a) => {
     onExit?.(a), exit();
@@ -17186,28 +17197,46 @@ function Dashboard({ session, cols, rows, interactive: interactive2 = !0, initia
     let t = tabLines(tab2, meta, status);
     return { lines: wrapLines(t.lines, panelWidth - 2).map(colorLogLine), empty: t.empty };
   }, [tab2, pane, meta, status, panelWidth, tick, output]), maxOffset = Math.max(0, content.lines.length - panelHeight), scrolled = Math.min(offset, maxOffset), placeholder = status.alive ? "Message Claude, or / for commands (/reviewer, /auto-push, /stop, /help \u2026)" : "Run ended. / for commands (/start, /sessions, /help \u2026)";
-  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", width: cols, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(StatusBar, { meta, status, activity: activity.current, now, width: cols }),
-    output ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { paddingX: 1, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { inverse: !0, bold: !0, color: output.tone === "bad" ? "red" : ACCENT, children: ` ${output.title} ` }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: " Esc closes" })
-    ] }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(TabBar, { tab: tab2, status }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { borderStyle: "round", borderColor: output ? output.tone === "bad" ? "red" : ACCENT : "gray", flexDirection: "column", width: cols, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(ScrollView, { lines: content.lines, height: panelHeight, offset: scrolled, empty: content.empty }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(CommandMenu, { api, width: cols }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(PromptBox, { api, width: cols, placeholder }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { paddingX: 1, height: 1, overflow: "hidden", children: flash ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: flash.tone ? FLASH_COLOR[flash.tone] : "yellow", wrap: "truncate-end", children: flash.text }) : status.alive && activity.current.prompt ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: "yellow", wrap: "truncate-end", children: "Claude asks something: \u2191\u2193 choose \xB7 Enter confirm \xB7 Esc cancel (sent to Claude) \xB7 PgUp/PgDn scroll" }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { dimColor: !0, wrap: "truncate-end", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Box_default, { flexDirection: "column", width: cols, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(StatusBar, { meta, status, activity: activity.current, now, width: cols }),
+    output ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Box_default, { paddingX: 1, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Text, { inverse: !0, bold: !0, color: output.tone === "bad" ? "red" : ACCENT, children: ` ${output.title} ` }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Text, { dimColor: !0, children: " Esc closes" })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(TabBar, { tab: tab2, status }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Box_default, { borderStyle: "round", borderColor: output ? output.tone === "bad" ? "red" : ACCENT : "gray", flexDirection: "column", width: cols, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ScrollView, { lines: content.lines, height: panelHeight, offset: scrolled, empty: content.empty }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(CommandMenu, { api, width: cols }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(PromptBox, { api, width: cols, placeholder }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Box_default, { paddingX: 1, height: 1, overflow: "hidden", children: flash ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Text, { color: flash.tone ? FLASH_COLOR[flash.tone] : "yellow", wrap: "truncate-end", children: flash.text }) : status.alive && activity.current.prompt ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Text, { color: "yellow", wrap: "truncate-end", children: "Claude asks something: \u2191\u2193 choose \xB7 Enter confirm \xB7 Esc cancel (sent to Claude) \xB7 PgUp/PgDn scroll" }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Text, { dimColor: !0, wrap: "truncate-end", children: [
       scrolled > 0 ? `\u2191 ${scrolled} lines up (End: follow) \xB7 ` : "",
       "Enter send \xB7 / commands \xB7 Tab switch tab \xB7 \u2191\u2193 PgUp/PgDn scroll \xB7 /help \xB7 Ctrl+C quit"
     ] }) })
   ] });
 }
+
+// src/SessionPicker.tsx
+var import_react32 = __toESM(require_react(), 1);
+
+// src/useTermSize.ts
+var import_react31 = __toESM(require_react(), 1);
+function useTermSize() {
+  let { stdout } = use_stdout_default(), [size, setSize] = (0, import_react31.useState)({ cols: stdout.columns || 100, rows: stdout.rows || 30 });
+  return (0, import_react31.useEffect)(() => {
+    let onResize = () => setSize({ cols: stdout.columns || 100, rows: stdout.rows || 30 });
+    return stdout.on("resize", onResize), () => {
+      stdout.off("resize", onResize);
+    };
+  }, [stdout]), size;
+}
+
+// src/SessionPicker.tsx
+var import_jsx_runtime6 = __toESM(require_jsx_runtime(), 1);
 function SessionPicker({ onExit }) {
-  let [sessions, setSessions] = (0, import_react30.useState)(() => listSessions()), [sel, setSelState] = (0, import_react30.useState)(0), [out, setOut] = (0, import_react30.useState)(null), [flash, setFlash] = (0, import_react30.useState)(null), { exit } = use_app_default(), { cols } = useTermSize(), selRef = (0, import_react30.useRef)(0), listRef = (0, import_react30.useRef)(sessions);
+  let [sessions, setSessions] = (0, import_react32.useState)(() => listSessions()), [sel, setSelState] = (0, import_react32.useState)(0), [out, setOut] = (0, import_react32.useState)(null), [flash, setFlash] = (0, import_react32.useState)(null), { exit } = use_app_default(), { cols } = useTermSize(), selRef = (0, import_react32.useRef)(0), listRef = (0, import_react32.useRef)(sessions);
   listRef.current = sessions;
   let setSel = (f) => {
     selRef.current = f(selRef.current), setSelState(selRef.current);
   };
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     let t = setInterval(() => setSessions(listSessions()), 3e3);
     return () => clearInterval(t);
   }, []);
@@ -17249,47 +17278,38 @@ function SessionPicker({ onExit }) {
       key.escape ? out ? setOut(null) : done({ kind: "quit" }) : key.upArrow ? setSel((s) => Math.max(0, s - 1)) : key.downArrow ? setSel((s) => Math.min(list.length - 1, s + 1)) : key.return && empty && list[selRef.current] && done({ kind: "open", session: list[selRef.current].name });
     }
   });
-  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", width: cols, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", borderStyle: "round", borderColor: ACCENT, paddingX: 1, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B pawl \xB7 runs" }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { children: " " }),
-      sessions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: "No runs yet. Start one here with /start --plan docs/PLAN.md (in a project folder), or /init <dir> for a new project." }) : sessions.map((s, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: i === sel ? ACCENT : void 0, children: i === sel ? "\u276F " : "  " }),
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: s.alive ? "green" : "gray", children: s.alive ? "\u25CF " : "\u25CB " }),
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { bold: i === sel, children: s.name.padEnd(28) }),
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { dimColor: !0, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Box_default, { flexDirection: "column", width: cols, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Box_default, { flexDirection: "column", borderStyle: "round", borderColor: ACCENT, paddingX: 1, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B pawl \xB7 runs" }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Text, { children: " " }),
+      sessions.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Text, { dimColor: !0, children: "No runs yet. Start one here with /start --plan docs/PLAN.md (in a project folder), or /init <dir> for a new project." }) : sessions.map((s, i) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Box_default, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Text, { color: i === sel ? ACCENT : void 0, children: i === sel ? "\u276F " : "  " }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Text, { color: s.alive ? "green" : "gray", children: s.alive ? "\u25CF " : "\u25CB " }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Text, { bold: i === sel, children: s.name.padEnd(28) }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Text, { dimColor: !0, children: [
           s.alive ? "running" : "ended  ",
           s.updated ? `   last activity ${ago(s.updated)} ago` : ""
         ] })
       ] }, s.name)),
-      out ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Box_default, { flexDirection: "column", marginTop: 1, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { bold: !0, color: out.tone === "bad" ? "red" : ACCENT, children: [
+      out ? /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Box_default, { flexDirection: "column", marginTop: 1, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Text, { bold: !0, color: out.tone === "bad" ? "red" : ACCENT, children: [
           out.title,
           " ",
-          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: "(Esc closes)" })
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Text, { dimColor: !0, children: "(Esc closes)" })
         ] }),
-        out.lines.slice(-30).map((l, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { wrap: "truncate-end", children: colorLogLine(l) || " " }, i))
+        out.lines.slice(-30).map((l, i) => /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Text, { wrap: "truncate-end", children: colorLogLine(l) || " " }, i))
       ] }) : null
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(CommandMenu, { api, width: cols }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(PromptBox, { api, width: cols, placeholder: "/start --plan docs/PLAN.md \xB7 /init <dir> \xB7 /doctor \xB7 /help" }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { paddingX: 1, children: flash ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: flash.tone ? FLASH_COLOR[flash.tone] : "yellow", children: flash.text }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { dimColor: !0, children: "\u2191\u2193 select \xB7 Enter open \xB7 / commands \xB7 Esc or Ctrl+C quit" }) })
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(CommandMenu, { api, width: cols }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(PromptBox, { api, width: cols, placeholder: "/start --plan docs/PLAN.md \xB7 /init <dir> \xB7 /doctor \xB7 /help" }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Box_default, { paddingX: 1, children: flash ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Text, { color: flash.tone ? FLASH_COLOR[flash.tone] : "yellow", children: flash.text }) : /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Text, { dimColor: !0, children: "\u2191\u2193 select \xB7 Enter open \xB7 / commands \xB7 Esc or Ctrl+C quit" }) })
   ] });
-}
-function useTermSize() {
-  let { stdout } = use_stdout_default(), [size, setSize] = (0, import_react30.useState)({ cols: stdout.columns || 100, rows: stdout.rows || 30 });
-  return (0, import_react30.useEffect)(() => {
-    let onResize = () => setSize({ cols: stdout.columns || 100, rows: stdout.rows || 30 });
-    return stdout.on("resize", onResize), () => {
-      stdout.off("resize", onResize);
-    };
-  }, [stdout]), size;
 }
 
 // src/main.tsx
 import { existsSync as existsSync3, readFileSync as readFileSync3 } from "node:fs";
 import { join as join3 } from "node:path";
-var import_jsx_runtime3 = __toESM(require_jsx_runtime(), 1), VERSION = (() => {
+var import_jsx_runtime7 = __toESM(require_jsx_runtime(), 1), VERSION = (() => {
   try {
     return readFileSync3(new URL("../../VERSION", import.meta.url), "utf8").trim();
   } catch {
@@ -17365,7 +17385,7 @@ function plainStatus(session) {
 }
 function Screen({ session, tab: tab2, onNext }) {
   let { cols, rows } = useTermSize();
-  return session ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Dashboard, { session, cols, rows, initialTab: tab2, onExit: onNext }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(SessionPicker, { onExit: onNext });
+  return session ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Dashboard, { session, cols, rows, initialTab: tab2, onExit: onNext }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(SessionPicker, { onExit: onNext });
 }
 var ALT_ON = "\x1B[?1049h\x1B[H", ALT_OFF = "\x1B[?1049l";
 function giveBackSizes() {
@@ -17380,7 +17400,7 @@ async function interactive(args2) {
     giveBackSizes(), process.stdout.write(ALT_OFF);
   }); ; ) {
     let next = { kind: "quit" };
-    process.stdout.write(ALT_ON), await render_default(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Screen, { session, tab: tab2, onNext: (n2) => next = n2 }), {
+    process.stdout.write(ALT_ON), await render_default(/* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Screen, { session, tab: tab2, onNext: (n2) => next = n2 }), {
       exitOnCtrlC: !1
     }).waitUntilExit(), process.stdout.write(ALT_OFF);
     let n = next;
@@ -17433,7 +17453,7 @@ if (args.exec !== void 0) {
   if (session || fail("several or no sessions found, please give a name."), args.status) console.log(plainStatus(session));
   else {
     let cols = args.cols || process.stdout.columns || 100, rows = args.rows || process.stdout.rows || 30;
-    console.log(render_to_string_default(/* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Dashboard, { session, cols, rows, interactive: !1, initialTab: args.tab }), { columns: cols }));
+    console.log(render_to_string_default(/* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Dashboard, { session, cols, rows, interactive: !1, initialTab: args.tab }), { columns: cols }));
   }
 } else
   await interactive(args);

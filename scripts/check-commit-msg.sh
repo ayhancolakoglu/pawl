@@ -29,7 +29,7 @@ fail() {
 }
 
 [ -n "$line" ] || fail "it is empty"
-printf '%s\n' "$line" | grep -Eq "^($TYPES)(\([a-z0-9._/-]+\))?!?: [^ ]" \
+grep -Eq "^($TYPES)(\([a-z0-9._/-]+\))?!?: [^ ]" <<<"$line" \
   || fail "it must start with a type, e.g. \"fix: \" or \"docs(readme): \""
 [ "${#line}" -le 72 ] || fail "the first line has ${#line} characters, at most 72"
 case "$line" in *.) fail "no full stop at the end of the first line" ;; esac

@@ -13,7 +13,7 @@ MAKE_TOPIC=1
 case "${1:-}" in
   --no-topic) MAKE_TOPIC=0 ;;
   --uninstall)
-    for f in $FILES README.md; do [ -L "$AC_HOME/$f" ] && rm -f "$AC_HOME/$f"; done
+    for f in $FILES README.md cli; do [ -L "$AC_HOME/$f" ] && rm -f "$AC_HOME/$f"; done
     for b in pawl auto-claude; do [ -L "$BIN/$b" ] && rm -f "$BIN/$b"; done
     rm -f "$AC_HOME/hook-settings.json"
     echo "Uninstalled. Your settings and run data are still in $AC_HOME (delete it with: rm -r $AC_HOME)."
@@ -26,7 +26,7 @@ esac
 # Before the rename everything lived in ~/.auto-claude. Move it to ~/.pawl (and leave a link behind),
 # unless a run from that time is still active: its hook still points at the old folder.
 if [ "$AC_HOME" = "$HOME/.pawl" ] && [ -d "$LEGACY" ] && [ ! -L "$LEGACY" ] && [ ! -e "$AC_HOME" ]; then
-  if command -v tmux >/dev/null 2>&1 && tmux list-sessions -F '#{session_name}' 2>/dev/null | grep -q '^ac-'; then
+  if command -v tmux >/dev/null 2>&1 && grep -q '^ac-' < <(tmux list-sessions -F '#{session_name}' 2>/dev/null); then
     AC_HOME="$LEGACY"
     echo "Note: a run from before the rename is active, so settings stay in $LEGACY for now."
     echo "      Run ./install.sh again after it has ended to move them to ~/.pawl."
@@ -46,6 +46,7 @@ for f in $FILES; do
   chmod +x "$REPO_DIR/$f"
   ln -sfn "$REPO_DIR/$f" "$AC_HOME/$f"
 done
+ln -sfn "$REPO_DIR/cli" "$AC_HOME/cli"   # the pawl commands (sourced by pawl)
 ln -sfn "$REPO_DIR/README.md" "$AC_HOME/README.md"
 ln -sfn "$AC_HOME/pawl" "$BIN/pawl"
 ln -sfn "$AC_HOME/auto-claude" "$BIN/auto-claude"   # old name, kept for now

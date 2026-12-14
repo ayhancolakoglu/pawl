@@ -43,6 +43,21 @@ lefthook install              # once per clone
 The smoke tests use a temporary `AC_HOME` and stub `claude`/`agy`/`codex` binaries: they never start a
 real Claude run or call a reviewer.
 
+## The CLI (`pawl`, `cli/`)
+
+`pawl` itself only finds its folder, loads `lib.sh` (shared with the hooks) and the files in `cli/`,
+and dispatches the command. Each file in `cli/` holds one area and defines functions only:
+
+- `help.sh` the overview and `pawl help <command>`
+- `sessions.sh` finding runs: session names, a run's repo and effective settings, process trees
+- `start.sh` `pawl start` (with folder trust and the Ctrl+Q key)
+- `watch.sh` `attach`, `ui`, `status`, `send`
+- `settings.sh` `set`, `config` · `permissions.sh` `permissions`, `allow-protected`
+- `stop.sh`, `doctor.sh`, `init.sh` the commands of the same name
+
+A new command gets a `cmd_<name>` function in the matching file (or a new file added to the list in
+`pawl`) and a line in the `case` at the end of `pawl`.
+
 ## The dashboard (`tui/`)
 
 TypeScript + [Ink](https://github.com/vadimdemedes/ink). The bundle `tui/dist/pawl-ui.mjs` is
@@ -59,7 +74,10 @@ and commit `tui/dist/` together with the source. CI fails if they don't match.
 - `src/state.ts` reads the run's files in `~/.pawl/state/<session>/`
 - `src/commands.ts` the slash commands (settings and stop go through the `pawl` CLI)
 - `src/prompt.tsx` the command line and completion menu
-- `src/App.tsx` the dashboard and the run list, `src/main.tsx` the entry point and options
+- `src/Dashboard.tsx` the dashboard for one run, `src/SessionPicker.tsx` the run list
+- `src/ui/` the dashboard's parts: `StatusBar.tsx`, `tabs.tsx` (tabs, scroll view, tab contents),
+  `tone.tsx` (status colours and badges), `format.ts` (time and wrapping helpers)
+- `src/main.tsx` the entry point and options, `src/exit.ts` what the UI hands back to it on exit
 
 A new slash command goes into `COMMANDS` in `commands.ts`; give it a smoke test via
 `pawl ui <run> --exec "/yourcommand"`.
@@ -113,7 +131,9 @@ creates the tag `vX.Y.Z` and the GitHub release with the same CHANGELOG section 
 
 - `bash tests/smoke.sh` passes, with a test for what you changed (`bash tests/tooling.sh` for
   `scripts/`)
-- `shellcheck -S warning -s bash pawl *.sh scripts/*.sh` is clean (the pre-commit hook runs it)
+- `shellcheck -S warning -s bash pawl *.sh cli/*.sh scripts/*.sh` is clean (the pre-commit hook runs it).
+  CI uses ShellCheck **0.12.0**; use the same version locally (`shellcheck --version`), since newer
+  versions add checks
 - The title follows Conventional Commits (see above)
 - README (and `pawl help` / `help <command>`) describe user-visible changes; add a line under
   `## Unreleased` in `CHANGELOG.md`

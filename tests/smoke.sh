@@ -20,6 +20,9 @@ echo "[1] Syntax"
 for s in pawl auto-claude lib.sh notify.sh notify-hook.sh verify.sh stop-hook.sh review.sh watchdog.sh install.sh tests/smoke.sh; do
   check "bash -n $s" bash -n "$ROOT/$s"
 done
+for s in "$ROOT"/cli/*.sh; do
+  check "bash -n cli/${s##*/}" bash -n "$s"
+done
 
 echo "[2] help/status/doctor"
 check "help" bash "$ROOT/pawl" help >/dev/null 2>&1

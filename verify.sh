@@ -119,7 +119,7 @@ has() { # <file> [pattern]
   local f="$1" pat="${2:-}"
   if [ -f "$f" ] && { [ -z "$pat" ] || grep -Eq -- "$pat" "$f" 2>/dev/null; }; then return 0; fi
   [ -n "$BASE" ] && git cat-file -e "$BASE:$f" 2>/dev/null || return 1
-  [ -z "$pat" ] || git show "$BASE:$f" 2>/dev/null | grep -Eq -- "$pat"
+  [ -z "$pat" ] || grep -Eq -- "$pat" < <(git show "$BASE:$f" 2>/dev/null)
 }
 DETECTED=0
 if [ -n "$VERIFY_CMD" ]; then

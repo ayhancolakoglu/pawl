@@ -7,11 +7,11 @@ pre-commit:
   parallel: true
   commands:
     shellcheck:
-      glob: "{pawl,auto-claude,*.sh,scripts/*.sh}"
+      glob: "{pawl,auto-claude,*.sh,cli/*.sh,scripts/*.sh}"
       exclude: "tests/*"
       run: shellcheck -S warning -s bash {staged_files}
     bash-syntax:
-      glob: "{pawl,auto-claude,*.sh,scripts/*.sh,tests/*.sh}"
+      glob: "{pawl,auto-claude,*.sh,cli/*.sh,scripts/*.sh,tests/*.sh}"
       run: |
         for f in {staged_files}; do bash -n "$f" || exit 1; done
     tui-dist:
