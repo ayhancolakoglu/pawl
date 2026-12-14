@@ -52,7 +52,7 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
 
   # 1) Automatic continuation stopped -> send a continuation prompt
   #    (not after "pawl stop --after-milestone": then Claude should stop after this milestone)
-  if [ ! -f "$SDIR/stop-requested" ] && grep -Eiq 'Automatic continue stopped|automatic continue.*(stopped|paused)' <<<"$pane"; then
+  if [ ! -f "$SDIR/stop-requested" ] && grep -Eiq "$AC_CONTINUE_RE" <<<"$pane"; then
     if [ $((now - last_cont)) -ge "$COOLDOWN" ]; then
       tmux send-keys -t "=$SESS:" -l "$CONTINUE_PROMPT"
       sleep 1
@@ -126,6 +126,8 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
     wlog "$msg"
     notify "pawl: $SESS" "$msg"
   fi
+  # keep the logs that grow with every stop small (watchdog.out is held open by >>, so cut in place)
+  for f in review.log watchdog.log watchdog.out; do ac_cap_log "$SDIR/$f"; done
   sleep "$WATCHDOG_INTERVAL"
 done
 wlog "tmux session ended - watchdog exiting"

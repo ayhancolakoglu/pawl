@@ -27,10 +27,12 @@ Settings
   set reviewer [SLOT] NAME  Reviewers: agy, codex, a list (agy,codex), both or none; SLOT 1/2 sets one slot
   set auto-push on|off      Push (never --force, never main/master) + wait for CI after checks and review
        [--session NAME | --repo DIR | --global] [--run-only]
-  config                    Show the settings files and their values
+  config [--check [repo]]   Show the settings files and their values, or check them for mistakes
 
 Setup
-  doctor                    Check requirements (tmux, claude, gh, agy, codex, node ...)
+  doctor                    Check requirements (tmux, claude and its version, gh, agy, codex, node ...)
+  clean [--older-than 30d]  Remove the state of runs that ended long ago ([--dry-run] lists them)
+  update-check              Look for a newer pawl release now (also done once a day by doctor/ui)
   test-notify               Send a test notification (desktop + ntfy if a topic is set)
   ntfy-topic                Show the ntfy topic to subscribe to (only in your own terminal!)
   version                   Print the version
@@ -126,6 +128,34 @@ defaults: packages and network allowed). The answers become Claude Code allow/de
 own settings file; nothing is written into the repo or into your global Claude settings. Always denied:
 git push --force, sudo, and file edits of pawl's own settings and state.
   --show   print the answers and the resulting rules, ask nothing
+EOF
+    ;;
+    config) cat <<'EOF'
+Usage: pawl config [--check [repo]]
+
+Shows the global settings (~/.pawl/config.env) and the per-repo defaults (~/.pawl/repos/<folder>.env).
+  --check [repo]   check config.env, ~/.pawl/repos/<folder>.env and <repo>/.pawl.env (repo defaults to
+                   the Git repo you are in): numbers are numbers, 1/0 switches, PERMISSION_MODE is one
+                   Claude Code knows, regexes compile, reviewers exist; unknown keys are warnings. Each problem is
+                   printed as file:line. pawl start runs the same check and refuses to start on errors.
+EOF
+    ;;
+    clean) cat <<'EOF'
+Usage: pawl clean [--older-than 30d] [--dry-run]
+
+Removes ~/.pawl/state/<session>/ of runs that are not running and where nothing changed for the given
+number of days (default 30): logs, review, notes/assumptions.md. Running runs are never touched.
+  --dry-run   only list what would be removed
+EOF
+    ;;
+    update-check) cat <<'EOF'
+Usage: pawl update-check [--force] [--quiet]
+
+Asks GitHub for the newest pawl release (only the public release list is fetched, nothing is sent
+about you or your runs) and says whether an update is available. doctor and the dashboard do this at
+most once a day. Turn it off with UPDATE_CHECK=0 in ~/.pawl/config.env.
+  --force   check now even if the last check is less than a day old
+  --quiet   only refresh the saved result, print nothing
 EOF
     ;;
     ui) bash "$0" ui --help ;;

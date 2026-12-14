@@ -1,0 +1,6 @@
+● Reading src/parser.ts
+
+✻ Mulling… (19s · ↓ 1.5k tokens · thought for 1s)
+
+❯ 
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt

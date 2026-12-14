@@ -1,0 +1,8 @@
+ Adding a new directory: /Users/me/.pawl/state/pawl-app/notes
+
+ This session hasn't worked here before. Is this a directory you created or one you trust?
+
+ ❯ 1. No, exit
+   2. Yes, add it
+
+ Enter to confirm · Esc to cancel

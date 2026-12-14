@@ -47,7 +47,7 @@ Your global `~/.claude/settings.json` is **not** modified: the hook is loaded on
 ## Requirements
 
 - macOS (tested) or Linux, `bash` ≥ 3.2, `git`, `perl` (included with macOS), `shasum` or `sha1sum`. On Linux, `systemd-inhibit` keeps the machine awake if available; without it the run still starts.
-- [Claude Code](https://code.claude.com), logged in with a subscription
+- [Claude Code](https://code.claude.com) 2.1.139 or newer (for `/goal`), logged in with a subscription. `pawl doctor` checks the version and `start` refuses an older one.
 - `tmux` (`brew install tmux`)
 - Optional: Node.js ≥ 20 for the dashboard (`pawl ui`), `gh` (push/CI), `uv` / `npm` / `cargo` for automatic check detection, `agy` (Antigravity/Gemini), `codex` (`npm install -g @openai/codex`, or add `--prefix ~/.local` to install without sudo)
 
@@ -217,10 +217,12 @@ The watchdog sorts what Claude Code shows on screen:
 | `permissions [repo] [--show]` | Ask (or show) what Claude may do on its own in a repo, see [Permissions](#permissions-asked-once-before-the-run) |
 | `attach [name]` | Attach to the tmux session (leave with `Ctrl+Q`) |
 | `set reviewer [SLOT] NAME\|LIST` · `set auto-push on\|off` | Change a setting, see [Changing settings](#changing-settings) |
-| `config` | Show the settings files and their values |
+| `config [--check [repo]]` | Show the settings files and their values, or check them (file and line of every mistake) |
 | `test-notify` | Send a test notification |
 | `ntfy-topic` | Show the subscription topic for the ntfy app |
-| `doctor` | Check requirements |
+| `doctor` | Check requirements, the Claude Code version, your settings, and whether a newer pawl exists |
+| `clean [--older-than 30d] [--dry-run]` | Remove the state of runs that ended long ago (never a running one) |
+| `update-check [--force]` | Look for a newer pawl release now |
 | `version` · `help [command]` | Version; help, or the details of one command |
 
 `name` is optional while only one run is active (`pawl-` may be left out).
@@ -234,7 +236,7 @@ A run does **not** end by itself. When the goal is reached and the checks pass, 
 - Ends the watchdog, then the tmux session with Claude and `caffeinate`, and also any check, reviewer (agy/codex) or push from the Stop hook that is still running. You get a "Stopped" notification, and the stop is written to `watchdog.log`.
 - Claude is interrupted wherever it is, even in the middle of a milestone. **Uncommitted changes stay in the working tree** as they are (nothing is reset, stashed or committed), and so do the commits made so far. Look at them with `git status` / `git diff` before you start again.
 - `stop` during a push can leave the push half done; `git status` and `git log origin/<branch>..` show where it stands.
-- The state folder `~/.pawl/state/<session>/` (logs, review, `notes/assumptions.md`) is kept. The next `start` resets its counters.
+- The state folder `~/.pawl/state/<session>/` (logs, review, `notes/assumptions.md`) is kept. The next `start` with the same name resets its counters; if that name was used for another repo, the old folder is moved aside to `<session>.before-<date>`. `pawl clean` removes the state of runs where nothing changed for 30 days (`--older-than`, `--dry-run`). While a run is going, the watchdog keeps `review.log`, `watchdog.log` and `watchdog.out` below 1 MB by cutting their oldest lines.
 - The name is optional when only one session runs; otherwise use the one from `pawl status` (e.g. `pawl-my-project`).
 
 ### Stop after the current milestone: `pawl stop [name] --after-milestone`
@@ -287,6 +289,12 @@ File `~/.pawl/config.env` (template: [`config.env.example`](config.env.example),
 | `PERMISSION_MODE` | `auto` | Claude permission mode (e.g. `acceptEdits` as a fallback) |
 | `PROTECTED_MODE` | `block` | Changes that can weaken the checks (deleted/skipped tests, loosened configs): `block` until you allow them, `report` only, or `off` |
 | `PROTECTED_REGEX` | empty | More files that count as check configs and block when they change |
+| `AUTO_DISMISS` | `1` | Close harmless popups in Claude Code with `Esc` (see [Dialogs and run states](#dialogs-and-run-states)) |
+| `UPDATE_CHECK` | `1` | Look for a newer pawl release at most once a day (`doctor`, `start`, the dashboard); `0` = never |
+
+### Checking settings
+
+`pawl config --check [repo]` reads `config.env`, `~/.pawl/repos/<folder>.env` and `<repo>/.pawl.env` and prints every mistake with its file and line: a number that is not a number, a switch that is not `1`/`0`, a `PERMISSION_MODE` Claude Code does not know, a regex that does not compile, an unknown reviewer. An unknown key (usually a typo) is a warning. `pawl start` runs the same check and does not start with a mistake in them; `doctor` shows it too.
 
 ### Changing settings
 
@@ -375,7 +383,7 @@ The topic is effectively a password: keep it long and random, and don't share it
 - **What Claude can write.** The repo, and extra write access only to `state/<session>/notes/` (for `assumptions.md`, through an allow rule in the run's own settings file). Its settings for the run (`.pawl.env`, `~/.pawl/repos/<folder>.env`) are frozen at start; the run settings change only through `pawl set`, which you drive. Changes to tests and check configs inside the repo are detected and, where they can weaken the checks, block until you allow them (see [Protected files](#protected-files-checks-claude-cannot-loosen)).
 - **What pawl does not do.** It is not a sandbox. In `auto` mode Claude Code can run shell commands, and a determined agent could write files outside the repo (including `~/.pawl/`). The run rules forbid it and Claude Code's auto mode checks for it, but pawl detects weakened checks, it cannot make them impossible. Read the diff of a run (`git diff $(cat ~/.pawl/state/<session>/base-sha)`) before you merge it.
 - **What the hook reads.** The repo's working tree and history since the session base, the frozen settings, `state/<session>/settings.env`, and its own counters. It never sources a file from the repo as shell code.
-- **What leaves the machine.** Reviewer prompts (the filtered diff and the list of protected changes) go to Google (`agy`) or OpenAI (`codex`); `git push` goes to your remote only with `AUTO_PUSH=1`; notifications to ntfy.sh carry short status lines with file names, never contents.
+- **What leaves the machine.** Reviewer prompts (the filtered diff and the list of protected changes) go to Google (`agy`) or OpenAI (`codex`); `git push` goes to your remote only with `AUTO_PUSH=1`; notifications to ntfy.sh carry short status lines with file names, never contents. The update check asks `api.github.com` for pawl's public release list at most once a day, and sends nothing about you or your runs (`UPDATE_CHECK=0` turns it off).
 - Reviewers send the (filtered) diff to OpenAI or Google. For client projects, check beforehand whether this is contractually allowed (e.g. a data processing agreement).
 - The watchdog only touches its own tmux session; `stop` only ends `pawl-*` sessions (and `ac-*` from before the rename), their watchdog and the processes started inside that session.
 - Tokens/secrets are never logged; `config.env` has permissions 600 and is listed in `.gitignore`.
@@ -399,7 +407,10 @@ pawl is still 0.x. Until 1.0 (see [docs/ROADMAP.md](docs/ROADMAP.md)), know thes
 - **Workspace trust**: in a folder Claude Code has not trusted yet, a run waits for the trust question
   unless you start with `--trust` or answer it.
 - **Screen detection**: the watchdog and the dashboard read Claude Code's screen text ("Automatic
-  continue stopped", dialogs, usage limits); a new Claude Code version can change these texts.
+  continue stopped", dialogs, usage limits); a new Claude Code version can change these texts. The
+  patterns live in `lib.sh` and are tested against the screens in `tests/screens/`.
+- **One run per repo.** A second run on a repo that already has one is refused, because both would work
+  in the same working tree. Use a second clone or a `git worktree` for parallel runs.
 
 ## Files
 

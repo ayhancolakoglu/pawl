@@ -16207,7 +16207,7 @@ var import_react27 = __toESM(require_react(), 1);
 var import_react28 = __toESM(require_react(), 1);
 
 // src/main.tsx
-import { spawnSync as spawnSync2 } from "node:child_process";
+import { spawn, spawnSync as spawnSync2 } from "node:child_process";
 
 // src/Dashboard.tsx
 var import_react30 = __toESM(require_react(), 1);
@@ -16257,7 +16257,25 @@ function run(cmd, args2, timeout = 3e3) {
     return;
   }
 }
-var isRunName = (s) => /^(pawl|ac)-/.test(s);
+var pawlVersion = "unknown";
+function setPawlVersion(v) {
+  pawlVersion = v;
+}
+function versionGe(a, b) {
+  let pa = a.replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0), pb = b.replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    let x = pa[i] ?? 0, y = pb[i] ?? 0;
+    if (x !== y) return x > y;
+  }
+  return !0;
+}
+function updateAvailable() {
+  if (pawlVersion === "unknown") return;
+  let latest = readText(join(AC_HOME, "update-check")).split("	")[1]?.trim();
+  if (!(!latest || versionGe(pawlVersion, latest)))
+    return latest;
+}
+var isRunName = (s) => /^(pawl|ac)-/.test(s) && !s.includes(".before-");
 function tmuxSessions() {
   let out = run("tmux", ["list-sessions", "-F", "#{session_name}"]);
   return out ? out.split(`
@@ -17001,7 +17019,7 @@ function pushBadge(status) {
   }
 }
 function StatusBar({ meta, status, activity, now, width }) {
-  let [ct, cl] = claudeTone(status, activity, now), [vt, vl] = verifyBadge(status), [pt, pl] = pushBadge(status), g = status.git, hookTone = status.hookBlocks >= meta.maxHookBlocks ? "bad" : status.hookBlocks > 0 ? "warn" : "ok";
+  let [ct, cl] = claudeTone(status, activity, now), [vt, vl] = verifyBadge(status), [pt, pl] = pushBadge(status), g = status.git, update = updateAvailable(), hookTone = status.hookBlocks >= meta.maxHookBlocks ? "bad" : status.hookBlocks > 0 ? "warn" : "ok";
   return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Box_default, { flexDirection: "column", borderStyle: "round", borderColor: ACCENT, paddingX: 1, width, children: [
     /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { bold: !0, color: ACCENT, children: "\u273B pawl" }),
@@ -17013,7 +17031,8 @@ function StatusBar({ meta, status, activity, now, width }) {
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { bold: !0, children: repoName(meta) }),
       g.branch ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { color: "cyan", children: ` (${g.branch})` }) : null,
       g.commits !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { dimColor: !0, children: `  \xB7  ${g.commits} commit${g.commits === 1 ? "" : "s"} since start` }) : null,
-      g.dirty ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { dimColor: !0, children: `  \xB7  ${g.dirty} changed` }) : null
+      g.dirty ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { dimColor: !0, children: `  \xB7  ${g.dirty} changed` }) : null,
+      update ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { color: "yellow", children: `  \xB7  pawl ${update} available (pawl update-check)` }) : null
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Box_default, { height: 1, overflow: "hidden", children: [
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Box_default, { marginRight: 1, flexShrink: 0, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { dimColor: !0, children: "goal" }) }),
@@ -17315,7 +17334,17 @@ var import_jsx_runtime7 = __toESM(require_jsx_runtime(), 1), VERSION = (() => {
   } catch {
     return "unknown";
   }
-})(), HELP = `pawl ui [name] [options]
+})();
+setPawlVersion(VERSION);
+function refreshUpdateCheck() {
+  let cli2 = process.env.AC_CLI;
+  if (cli2)
+    try {
+      spawn("bash", [cli2, "update-check", "--quiet"], { stdio: "ignore", detached: !0 }).unref();
+    } catch {
+    }
+}
+var HELP = `pawl ui [name] [options]
 
 Opens a dashboard for an pawl run: status bar (checks, reviewers, push/CI, watchdog, blocks),
 tabs for the live Claude pane and the logs, and a prompt. Without a name it opens the only running
@@ -17393,7 +17422,7 @@ function giveBackSizes() {
   fittedSessions.clear();
 }
 async function interactive(args2) {
-  (!process.stdin.isTTY || !process.stdout.isTTY) && fail("the UI needs a terminal (use --once or --status in scripts).");
+  refreshUpdateCheck(), (!process.stdin.isTTY || !process.stdout.isTTY) && fail("the UI needs a terminal (use --once or --status in scripts).");
   let session = args2.session ?? defaultSession(), tab2 = args2.tab;
   for (let sig of ["SIGHUP", "SIGTERM"]) process.on(sig, () => process.exit(0));
   for (process.on("exit", () => {

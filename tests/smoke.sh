@@ -9,6 +9,8 @@ export AC_HOME="$TMP/home"; mkdir -p "$AC_HOME/state" "$TMP/bin"
 # A Git identity for the commits the tests make (CI machines have none configured)
 # Do not wait long for Claude Code's trust question (stub claude never shows it, except in [13])
 export AC_TRUST_WAIT=1
+export UPDATE_CHECK=0 # no requests to GitHub; section [19] tests the check with a fake curl
+export AC_CLAUDE_VERSION=2.1.346 # what "claude --version" of the stub claude would say
 export GIT_AUTHOR_NAME=smoketest GIT_AUTHOR_EMAIL=smoketest@example.com
 export GIT_COMMITTER_NAME=smoketest GIT_COMMITTER_EMAIL=smoketest@example.com
 PASS=0; FAILN=0
@@ -798,6 +800,84 @@ if command -v tmux >/dev/null 2>&1; then
   wd18 pawl-wd18e $'Working on step 2...\n'
   check "run state: a session that ends on its own is 'ended'" grep -q '^ended' "$AC_HOME/state/pawl-wd18e/run-state"
 fi
+
+echo "[19] robustness: config check, Claude Code version, screens, clean, logs, one run per repo, update notice"
+# shellcheck disable=SC1091
+( . "$ROOT/lib.sh"
+  for f in "$ROOT"/tests/screens/*.txt; do
+    want="$(basename "$f" .txt)"; want="${want%%-*}"
+    got="$(ac_screen_class "$(cat "$f")")"
+    [ "$got" = "$want" ] || { echo "screen $(basename "$f"): expected $want, got $got"; exit 1; }
+  done ) > "$TMP/screens.out" 2>&1
+check "captured screens are classified as their file names say" [ $? -eq 0 ]
+[ -s "$TMP/screens.out" ] && cat "$TMP/screens.out"
+check "version compare: 2.1.346 >= 2.1.139" bash -c '. "$1/lib.sh"; ac_version_ge 2.1.346 2.1.139 && ! ac_version_ge 2.1.99 2.1.139 && ac_version_ge v0.4.0 0.3.9 && ! ac_version_ge 0.3.0 0.10.0' _ "$ROOT"
+C19="$TMP/cfg19"; mkdir -p "$C19"
+printf 'REVIEWER="agy"\nWATCHDOG_INTERVAL="120"\nPERMISSION_MODE="auto"\n' > "$C19/good.env"
+check "config check: good settings pass" bash -c '. "$1/lib.sh"; ac_check_config_file "$2"' _ "$ROOT" "$C19/good.env"
+printf '# comment\nWATCHDOG_INTERVAL="2m"\nAUTO_PUSH="yes"\nPERMISSION_MODE="yolo"\nPROTECTED_REGEX="(tests"\nREVIEWER="gemini"\nREVIWER="agy"\n' > "$C19/bad.env"
+OUT="$(bash -c '. "$1/lib.sh"; ac_check_config_file "$2"' _ "$ROOT" "$C19/bad.env" 2>&1)"; rc=$?
+check "config check: bad settings fail" [ "$rc" -ne 0 ]
+check "config check: file and line of a bad number" grep -q 'bad.env:2: WATCHDOG_INTERVAL must be a whole number' <<<"$OUT"
+check "config check: 1/0 switch, mode, regex, reviewer, typo" bash -c 'grep -q ":3: AUTO_PUSH must be 1 or 0" <<<"$1" && grep -q ":4: PERMISSION_MODE unknown mode" <<<"$1" && grep -q ":5: PROTECTED_REGEX is not a valid" <<<"$1" && grep -q ":6: REVIEWER unknown reviewer" <<<"$1" && grep -q ":7: REVIWER unknown setting" <<<"$1"' _ "$OUT"
+printf 'REVIWER="agy"\n' > "$C19/typo.env"
+OUT="$(bash -c '. "$1/lib.sh"; ac_check_config_file "$2"' _ "$ROOT" "$C19/typo.env" 2>&1)"; rc=$?
+check "config check: an unknown key alone is a warning, not an error" bash -c '[ "$1" -eq 0 ] && grep -q "REVIWER unknown setting (typo?), ignored (warning)" <<<"$2"' _ "$rc" "$OUT"
+R19="$TMP/repo19"; mkdir -p "$R19"; git -C "$R19" init -q -b feature; echo x > "$R19/a"; git -C "$R19" add a; git -C "$R19" commit -qm x
+printf 'MAX_HOOK_BLOCKS="five"\n' > "$R19/.pawl.env"
+OUT="$(bash "$ROOT/pawl" config --check "$R19" 2>&1)"; rc=$?
+check "pawl config --check names the repo file and fails" bash -c '[ "$1" -ne 0 ] && grep -q "\.pawl\.env:1: MAX_HOOK_BLOCKS" <<<"$2"' _ "$rc" "$OUT"
+if command -v tmux >/dev/null 2>&1; then
+  export NOTIFY_DRYRUN=1
+  printf '#!/bin/bash\nsleep 30\n' > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
+  OUT="$(PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19" --goal x --name cfg19 </dev/null 2>&1)"; rc=$?
+  check "start refuses bad settings, with file and line" bash -c '[ "$1" -ne 0 ] && grep -q "\.pawl\.env:1: MAX_HOOK_BLOCKS" <<<"$2" && ! tmux has-session -t =pawl-cfg19 2>/dev/null' _ "$rc" "$OUT"
+  printf 'VERIFY_CMD="true"\n' > "$R19/.pawl.env"
+  OUT="$(PATH="$TMP/bin:$PATH" AC_CLAUDE_VERSION=2.1.100 bash "$ROOT/pawl" start "$R19" --goal x --name cfg19 </dev/null 2>&1)"; rc=$?
+  check "start refuses a Claude Code without /goal" bash -c '[ "$1" -ne 0 ] && grep -q "2.1.100 is too old" <<<"$2"' _ "$rc" "$OUT"
+  check "doctor says when Claude Code is too old" bash -c 'PATH="$2:$PATH" AC_CLAUDE_VERSION=2.1.100 bash "$1" doctor | grep -q "^too old  Claude Code 2.1.100"' _ "$ROOT/pawl" "$TMP/bin"
+  PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19" --goal x --name one19 </dev/null >/dev/null 2>&1
+  OUT="$(PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19" --goal y --name two19 </dev/null 2>&1)"; rc=$?
+  check "a second run on the same repo is refused" bash -c '[ "$1" -ne 0 ] && grep -q "run pawl-one19 already works in" <<<"$2" && ! tmux has-session -t =pawl-two19 2>/dev/null' _ "$rc" "$OUT"
+  check "pawl clean never touches a running run" bash -c 'touch -t 202001010000 "$2"/*; bash "$1" clean --older-than 1d >/dev/null; [ -d "$2" ]' _ "$ROOT/pawl" "$AC_HOME/state/pawl-one19"
+  bash "$ROOT/pawl" stop one19 >/dev/null 2>&1
+  R19B="$TMP/repo19b"; mkdir -p "$R19B"; git -C "$R19B" init -q -b feature; echo x > "$R19B/a"; git -C "$R19B" add a; git -C "$R19B" commit -qm x
+  echo "old note" > "$AC_HOME/state/pawl-one19/notes/assumptions.md"
+  OUT="$(PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19B" --goal x --name one19 </dev/null 2>&1)"
+  check "a name used before for another repo: its old state is kept aside and you are told" bash -c 'grep -q "was used before for" <<<"$1" && grep -q "old note" "$2"/pawl-one19.before-*/notes/assumptions.md && [ ! -f "$2/pawl-one19/notes/assumptions.md" ]' _ "$OUT" "$AC_HOME/state"
+  bash "$ROOT/pawl" stop one19 >/dev/null 2>&1
+  unset NOTIFY_DRYRUN
+fi
+mkdir -p "$AC_HOME/state/pawl-old19/notes"; echo x > "$AC_HOME/state/pawl-old19/watchdog.log"
+touch -t 202001010000 "$AC_HOME/state/pawl-old19/watchdog.log" "$AC_HOME/state/pawl-old19/notes"
+mkdir -p "$AC_HOME/state/pawl-new19"; echo x > "$AC_HOME/state/pawl-new19/watchdog.log"
+OUT="$(bash "$ROOT/pawl" clean --dry-run 2>&1)"
+check "clean --dry-run lists an old ended run and removes nothing" bash -c 'grep -q "would remove pawl-old19" <<<"$1" && ! grep -q pawl-new19 <<<"$1" && [ -d "$2/pawl-old19" ]' _ "$OUT" "$AC_HOME/state"
+bash "$ROOT/pawl" clean >/dev/null 2>&1
+check "clean removes old ended runs and keeps recent ones" bash -c '[ ! -d "$1/pawl-old19" ] && [ -d "$1/pawl-new19" ]' _ "$AC_HOME/state"
+check "clean rejects a bad age" bash -c '! bash "$1" clean --older-than soon >/dev/null 2>&1' _ "$ROOT/pawl"
+head -c 3000 /dev/zero | tr '\0' 'a' | fold -w 99 > "$TMP/big.log"
+bash -c '. "$1/lib.sh"; ac_cap_log "$2" 1000' _ "$ROOT" "$TMP/big.log"
+check "a log over its cap is cut to its newest part" bash -c '[ "$(wc -c < "$1")" -lt 1000 ] && head -n 1 "$1" | grep -q "older lines removed"' _ "$TMP/big.log"
+# update notice with a fake curl (no request leaves the machine)
+cat > "$TMP/bin/curl" <<'EOF'
+#!/bin/bash
+echo '[{"tag_name":"v9.9.9","draft":true},{"tag_name":"v9.9.8","draft":false,"prerelease":true}]'
+EOF
+chmod +x "$TMP/bin/curl"
+OUT="$(PATH="$TMP/bin:$PATH" UPDATE_CHECK=1 bash "$ROOT/pawl" update-check --force 2>&1)"
+check "update-check finds a newer release (drafts ignored, pre-releases count)" grep -q 'Update available: pawl 9.9.8' <<<"$OUT"
+check "update-check says how to update" grep -q 'pull && .*install.sh' <<<"$OUT"
+check "pawl version shows the notice" bash -c 'UPDATE_CHECK=1 bash "$1" version | grep -q "Update available: pawl 9.9.8"' _ "$ROOT/pawl"
+printf '#!/bin/bash\necho "[{\\"tag_name\\":\\"v9.9.9\\"}]"\n' > "$TMP/bin/curl"
+PATH="$TMP/bin:$PATH" UPDATE_CHECK=1 bash "$ROOT/pawl" update-check >/dev/null 2>&1
+check "update-check asks at most once a day" grep -q '9.9.8' "$AC_HOME/update-check"
+bash "$ROOT/pawl" update-check >/dev/null 2>&1
+check "UPDATE_CHECK=0: nothing is asked and no notice is kept" [ ! -f "$AC_HOME/update-check" ]
+printf '#!/bin/bash\nexit 7\n' > "$TMP/bin/curl"
+OUT="$(PATH="$TMP/bin:$PATH" UPDATE_CHECK=1 bash "$ROOT/pawl" update-check --force 2>&1)"
+check "update-check offline: a calm message" grep -q 'Could not reach GitHub' <<<"$OUT"
+rm -f "$TMP/bin/curl" "$AC_HOME/update-check"
 
 echo
 echo "Result: $PASS ok, $FAILN failed"

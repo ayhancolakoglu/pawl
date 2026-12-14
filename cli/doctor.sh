@@ -7,6 +7,12 @@ cmd_doctor() {
   for t in tmux claude git gh uv agy codex perl curl; do
     if command -v "$t" >/dev/null 2>&1; then echo "OK       $t"; else echo "missing  $t"; fi
   done
+  if command -v claude >/dev/null 2>&1; then
+    local cv; cv="$(ac_claude_version)"
+    if [ -z "$cv" ]; then echo "warning  could not read the Claude Code version (pawl needs $AC_CLAUDE_MIN_VERSION or newer)"
+    elif ac_version_ge "$cv" "$AC_CLAUDE_MIN_VERSION"; then echo "OK       Claude Code $cv (needs $AC_CLAUDE_MIN_VERSION or newer for /goal)"
+    else echo "too old  Claude Code $cv: pawl needs $AC_CLAUDE_MIN_VERSION or newer (/goal). Update with: claude update"; fi
+  fi
   if command -v shasum >/dev/null 2>&1; then echo "OK       shasum"
   elif command -v sha1sum >/dev/null 2>&1; then echo "OK       sha1sum (instead of shasum)"
   else echo "missing  shasum/sha1sum"; fi
@@ -25,6 +31,18 @@ cmd_doctor() {
     if gh auth status >/dev/null 2>&1; then echo "OK       gh logged in"; else echo "missing  gh login (only needed for AUTO_PUSH/CI)"; fi
   fi
   [ -f "$AC_HOME/hook-settings.json" ] && echo "OK       hook-settings.json" || echo "missing  hook-settings.json (run install.sh)"
+  local repo=""
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then repo="$(git rev-parse --show-toplevel)"; fi
+  local cfg
+  if cfg="$(ac_check_config "$repo" 2>&1)"; then
+    if [ -z "$cfg" ]; then echo "OK       settings (pawl config --check)"
+    else echo "warning  settings:"; printf '%s\n' "$cfg" | sed 's/^/           /'; fi
+  else echo "error    settings:"; printf '%s\n' "$cfg" | sed 's/^/           /'; fi
+  if [ "$UPDATE_CHECK" = "1" ]; then
+    ac_update_refresh
+    if [ -n "$(ac_update_available)" ]; then echo "update   $(update_notice)"
+    else echo "OK       pawl $AC_VERSION$([ -n "$(cut -f2 "$AC_UPDATE_FILE" 2>/dev/null)" ] && echo " (newest release: $(cut -f2 "$AC_UPDATE_FILE"))")"; fi
+  fi
   local est w
   est="$(ac_hook_estimate "$AC_STATE_ROOT/none")"
   w="$(ac_budget_warning "$AC_STATE_ROOT/none")"

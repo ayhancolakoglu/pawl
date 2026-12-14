@@ -91,6 +91,21 @@ cmd_set() {
 
 cmd_config() {
   local f
+  case "${1:-}" in
+    --check)
+      local repo
+      repo="${2:-}"
+      if [ -z "$repo" ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then repo="$(git rev-parse --show-toplevel)"; fi
+      [ -z "$repo" ] || repo="$(cd "$repo" 2>/dev/null && pwd -P)" || die "directory not found: $2"
+      if ac_check_config "$repo"; then
+        echo "Settings OK: $AC_HOME/config.env${repo:+, $(ac_repo_env_file "$repo"), $(ac_repo_settings_file "$repo")}"
+        return 0
+      fi
+      return 1 ;;
+    -h|--help) help_for config; return 0 ;;
+    '') ;;
+    *) die "unknown option: $1 (see: pawl help config)" ;;
+  esac
   echo "Global defaults: $AC_HOME/config.env$([ -f "$AC_HOME/config.env" ] || echo ' (missing, run install.sh)')"
   echo "  reviewer=$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")  auto-push=$(onoff "$AUTO_PUSH")  mode=$PERMISSION_MODE  ntfy=$([ -n "$NTFY_TOPIC" ] && echo on || echo off)"
   echo "  watchdog every ${WATCHDOG_INTERVAL}s, stall after ${STALL_MINUTES} min, max ${MAX_HOOK_BLOCKS} check / ${MAX_REVIEW_BLOCKS} review blocks, reviewer timeout ${REVIEW_TIMEOUT}s, CI wait ${CI_TIMEOUT}s, Stop hook ${HOOK_TIMEOUT}s"

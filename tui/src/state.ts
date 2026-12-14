@@ -54,7 +54,31 @@ export interface SessionInfo {
 }
 
 // Run names: tmux sessions "pawl-<name>"; runs started before the rename are "ac-<name>".
-export const isRunName = (s: string): boolean => /^(pawl|ac)-/.test(s);
+// The running pawl version (main.tsx reads VERSION) and the newest release the CLI found, if newer.
+let pawlVersion = 'unknown';
+export function setPawlVersion(v: string): void {
+	pawlVersion = v;
+}
+
+function versionGe(a: string, b: string): boolean {
+	const pa = a.replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+	const pb = b.replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+	for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+		const x = pa[i] ?? 0;
+		const y = pb[i] ?? 0;
+		if (x !== y) return x > y;
+	}
+	return true;
+}
+
+export function updateAvailable(): string | undefined {
+	if (pawlVersion === 'unknown') return undefined;
+	const latest = readText(join(AC_HOME, 'update-check')).split('\t')[1]?.trim();
+	if (!latest || versionGe(pawlVersion, latest)) return undefined;
+	return latest;
+}
+
+export const isRunName = (s: string): boolean => /^(pawl|ac)-/.test(s) && !s.includes('.before-');
 
 export function tmuxSessions(): string[] {
 	const out = run('tmux', ['list-sessions', '-F', '#{session_name}']);
