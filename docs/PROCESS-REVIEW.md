@@ -174,12 +174,15 @@ The new scripts from #33 (`scripts/build-release.sh`, `scripts/homebrew-formula.
 
 ## Recommendations
 
-1. **Require one independent review per pull request, and make it pawl's own reviewers.** Set
-   `required_approving_review_count` to 1 with a CODEOWNERS file for the security-model files
-   (`stop-hook.sh`, `verify.sh`, `review.sh`, `lib.sh`, `tests/`, `scripts/`, `.github/`, `.claude/`),
-   and until there is a second person, run codex or agy on every pull request (a CI job that posts its
-   verdict as a review comment, using the same filtered diff as `review.sh`). Turn off the admin bypass
-   for checks. This lifts criterion 1 and closes most of finding group A.
+1. **Require one independent review per pull request, and make it pawl's own reviewers.** Add a
+   CODEOWNERS file for the security-model files (`stop-hook.sh`, `verify.sh`, `review.sh`, `lib.sh`,
+   `tests/`, `scripts/`, `.github/`, `.claude/`), and run codex or agy on every pull request (a CI job
+   that posts its verdict as a comment, using the same filtered diff as `review.sh`). As long as there
+   is one maintainer, the gate is that job as a required status check: GitHub does not count a comment
+   as an approval, and an author cannot approve their own pull request. Set
+   `required_approving_review_count` to 1 and require code owner review once a second person can
+   approve. Turn off the admin bypass for checks. This lifts criterion 1 and closes most of finding
+   group A.
 2. **Add a real-run contract check before each release.** One scripted run against a throwaway repo
    with the real Claude Code, agy and codex (the `docs/release-checklist.md` from roadmap block 8, but
    now, not at 1.0), then `scripts/analyze-runs.sh` on its state folder. Store real screens it captures in
