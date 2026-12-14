@@ -16379,6 +16379,10 @@ function watchdogAlive(stateDir) {
   }
   return (run("ps", ["-p", String(pid), "-o", "command="]) ?? "").includes("watchdog.sh");
 }
+function parseRunState(text) {
+  let [state, since, detail] = text.trim().split("	");
+  return state ? { state, since: since || void 0, detail: detail || void 0 } : void 0;
+}
 function withHookAbort(v, hookLast) {
   let text = readText(hookLast), at = mtime(hookLast);
   return !text.startsWith("aborted") || !at || v.at && v.at.getTime() > at.getTime() + 1e3 ? v : { state: "aborted", at, failedSteps: "hook timeout" };
@@ -16396,6 +16400,7 @@ function readStatus(meta, alive) {
     reviewBlocks: readInt(join(sd, "review-blocks")),
     watchdog: watchdogAlive(sd),
     watchdogLast: wdLines[wdLines.length - 1] || void 0,
+    runState: parseRunState(readText(join(sd, "run-state"))),
     stopRequested: existsSync2(join(sd, "stop-requested"))
   };
 }
@@ -16413,7 +16418,7 @@ function stripAnsi2(s) {
 function looksLikePrompt(lines) {
   let tail = lines.slice(-15).map(stripAnsi2).join(`
 `);
-  return /Do you want to|Do you trust|one you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel/i.test(tail);
+  return /Do you want to|Do you trust|one you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel|Esc to (close|dismiss|skip)/i.test(tail);
 }
 function clientsAttached(session) {
   let out = run("tmux", ["list-clients", "-t", sessionTarget(session), "-F", "#{client_name}"]);
@@ -16906,7 +16911,8 @@ function Field({ name, children }) {
   ] });
 }
 function claudeTone(status, activity, now) {
-  return status.alive ? activity.prompt ? ["warn", "waiting for input?"] : now - activity.changedAt < 15e3 ? ["busy", "working"] : ["warn", `idle ${ago(new Date(activity.changedAt), now)}`] : ["off", "session ended"];
+  let rs = status.runState;
+  return status.alive ? rs?.state === "crashed" ? ["bad", `crashed${rs.detail ? ` (${rs.detail})` : ""}`] : rs?.state === "limit" ? ["warn", `usage limit${rs.detail ? `, ${rs.detail}` : ""}`] : activity.prompt ? ["warn", rs?.state === "waiting" && rs.detail ? `waiting for you: ${rs.detail}` : "waiting for input?"] : now - activity.changedAt < 15e3 ? ["busy", "working"] : rs?.state === "finished" ? ["ok", `looks finished (${rs.detail ?? "checks passed"})`] : ["warn", `idle ${ago(new Date(activity.changedAt), now)}`] : rs?.state === "crashed" ? ["bad", `crashed${rs.detail ? ` (${rs.detail})` : ""}`] : rs?.state === "stopped" ? ["off", "stopped"] : ["off", "session ended"];
 }
 function verifyBadge(status) {
   let v = status.verify;

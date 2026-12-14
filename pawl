@@ -32,6 +32,7 @@ Run
                             Stop now, or once Claude has finished and committed the current milestone
   send [name] <text>        Type a message (or a Claude slash command) into the run
   allow-protected [name]    Allow the test/check-config changes the run is waiting on
+  permissions [repo]        What Claude may do on its own in a repo (asked once before the first run)
 
 Watch
   ui [name]                 Dashboard: live Claude pane, checks, reviews, push/CI, watchdog, slash commands
@@ -131,6 +132,18 @@ needs a new approval.
 Settings: PROTECTED_MODE=block|report|off, PROTECTED_REGEX (more files that block when they change).
 EOF
     ;;
+    permissions) cat <<'EOF'
+Usage: pawl permissions [repo] [--show]
+
+Asks what Claude may do on its own in this repo and saves the answers in ~/.pawl/repos/<folder>.env:
+add packages, use the network, extra commands it may always run, folders it must not read or edit.
+pawl start asks the same once in a terminal for a repo without answers (non-interactive starts use the
+defaults: packages and network allowed). The answers become Claude Code allow/deny rules in the run's
+own settings file; nothing is written into the repo or into your global Claude settings. Always denied:
+git push --force, sudo, and file edits of pawl's own settings and state.
+  --show   print the answers and the resulting rules, ask nothing
+EOF
+    ;;
     ui) bash "$0" ui --help ;;
     *) usage ;;
   esac
@@ -205,6 +218,10 @@ cmd_start() {
   if tmux has-session -t "=$s" 2>/dev/null; then die "session $s is already running. Use 'pawl attach $s' or 'pawl stop $s'."; fi
   if tmux has-session -t "=ac-$n" 2>/dev/null; then die "session ac-$n (from before the rename) is still running. Use 'pawl attach ac-$n' or 'pawl stop ac-$n'."; fi
   mkdir -p "$sd"
+  # Permissions: asked once per repo before the autonomous part (in a terminal), saved in
+  # ~/.pawl/repos/<folder>.env, then frozen with the rest of that file below.
+  ac_load_permissions "$repo"
+  if [ -z "$PERMS_ASKED" ] && [ -t 0 ] && [ -t 1 ]; then ask_permissions "$repo"; fi
   # Freeze <repo>/.pawl.env for this run (the hook reads this copy, not the live file)
   local repofile; repofile="$(ac_repo_settings_file "$repo")"
   if [ -f "$repofile" ]; then cp "$repofile" "$sd/repo-env.start"; else : > "$sd/repo-env.start"; fi
@@ -217,7 +234,7 @@ cmd_start() {
         "$sd"/last-push-fp "$sd"/last-notified-fp "$sd"/watchdog.pid \
         "$sd"/stop-requested "$sd"/stop-commit-blocks "$sd"/stop-notified "$sd"/last-review-reviewer "$sd"/settings.env \
         "$sd"/protected.txt "$sd"/protected-blocked "$sd"/protected-allowed "$sd"/protected-notified \
-        "$sd"/hook-running "$sd"/hook-last
+        "$sd"/hook-running "$sd"/hook-last "$sd"/run-state "$sd"/claude-exit "$sd"/asked-notified "$sd"/dismissed
   printf '%s\n' "$repo" > "$sd/repo"
   # Run-level settings from the command line; "pawl set" / the dashboard change them during the run
   if [ -n "${AC_REVIEWER:-}" ]; then ac_set_env_value "$sd/settings.env" REVIEWER "$AC_REVIEWER"; fi
@@ -225,7 +242,9 @@ cmd_start() {
   # The Stop hook of this run, with its own timeout (HOOK_TIMEOUT at start; the hook reads hook-timeout)
   local ht; ht="$(ac_int "$HOOK_TIMEOUT" 1800)"
   echo "$ht" > "$sd/hook-timeout"
-  ac_hook_settings_json "$HERE/stop-hook.sh" "$ht" "$sd/notes" > "$sd/hook-settings.json"
+  ac_load_permissions "$repo" "$s"
+  ac_permission_rules "$repo" "$sd" "$sd/permissions.allow" "$sd/permissions.deny"
+  ac_hook_settings_json "$HERE" "$ht" "$sd/permissions.allow" "$sd/permissions.deny" > "$sd/hook-settings.json"
   # Session base: checks and reviews cover everything since this commit ("root" = no commits yet)
   git -C "$repo" rev-parse --verify -q HEAD > "$sd/base-sha" 2>/dev/null || echo root > "$sd/base-sha"
 
@@ -273,6 +292,7 @@ fi
   --append-system-prompt "$(cat "$AC_STATE_DIR/rules.md")" \
   "$(cat "$AC_STATE_DIR/prompt.txt")"
 rc=$?
+echo "$rc" > "$AC_STATE_DIR/claude-exit"
 echo "claude exited (exit $rc). This window closes in 30 s."
 sleep 30
 EOF
@@ -296,6 +316,7 @@ EOF
   echo "  Reviewer:  $(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")   Auto-push: $(push_state "$AUTO_PUSH" "$repo")   Mode: $PERMISSION_MODE"
   echo "  Watch:     pawl ui $s      (or: pawl attach $s, leave with Ctrl+Q)"
   echo "  Stop:      pawl stop $s"
+  echo "  Permissions: $(perm_summary)   (change: pawl permissions $(printf '%q' "$repo"))"
   ac_budget_warning "$sd" | sed 's/^/  /'
 }
 
@@ -409,6 +430,69 @@ leave_key() {
   tmux set-option -t "=$1:" status-right-length 50 2>/dev/null || true
 }
 
+# perm_summary: one line for the answers loaded by ac_load_permissions
+perm_summary() {
+  printf 'packages %s, network %s' "$([ "$PERMIT_INSTALL" = 0 ] && echo no || echo yes)" "$([ "$PERMIT_NETWORK" = 0 ] && echo no || echo yes)"
+  [ -n "$PERMIT_COMMANDS" ] && printf ', always allowed: %s' "$PERMIT_COMMANDS"
+  [ -n "$DENY_PATHS" ] && printf ', off limits: %s' "$DENY_PATHS"
+  [ -n "$PERMS_ASKED" ] || printf ' (defaults, not asked yet)'
+  echo
+}
+
+# ask_permissions <repo>: the short interview; answers go to ~/.pawl/repos/<folder>.env
+ask_permissions() {
+  local repo="$1" f a
+  f="$(ac_repo_env_file "$repo")"
+  ac_load_permissions "$repo"
+  echo "Before the run: what may Claude do on its own in $(basename "$repo")? (Enter keeps the value in brackets)"
+  printf '  Add packages (npm install, pip/uv add, cargo add, brew install ...)? [%s] ' "$([ "$PERMIT_INSTALL" = 0 ] && echo y/N || echo Y/n)"
+  IFS= read -r a || a=""
+  case "$a" in [yY]*) PERMIT_INSTALL=1 ;; [nN]*) PERMIT_INSTALL=0 ;; esac
+  printf '  Use the network (web pages, web search, curl/wget)? [%s] ' "$([ "$PERMIT_NETWORK" = 0 ] && echo y/N || echo Y/n)"
+  IFS= read -r a || a=""
+  case "$a" in [yY]*) PERMIT_NETWORK=1 ;; [nN]*) PERMIT_NETWORK=0 ;; esac
+  printf '  Commands it may always run, comma separated (e.g. make, docker compose; "-" for none) [%s] ' "${PERMIT_COMMANDS:-none}"
+  IFS= read -r a || a=""
+  case "$a" in '') ;; -|none) PERMIT_COMMANDS="" ;; *) PERMIT_COMMANDS="$a" ;; esac
+  printf '  Folders or files in the repo it must not read or edit (e.g. data/private; "-" for none) [%s] ' "${DENY_PATHS:-none}"
+  IFS= read -r a || a=""
+  case "$a" in '') ;; -|none) DENY_PATHS="" ;; *) DENY_PATHS="$a" ;; esac
+  PERMS_ASKED="$(date '+%Y-%m-%d')"
+  ac_set_env_value "$f" PERMIT_INSTALL "$PERMIT_INSTALL"
+  ac_set_env_value "$f" PERMIT_NETWORK "$PERMIT_NETWORK"
+  ac_set_env_value "$f" PERMIT_COMMANDS "$PERMIT_COMMANDS"
+  ac_set_env_value "$f" DENY_PATHS "$DENY_PATHS"
+  ac_set_env_value "$f" PERMS_ASKED "$PERMS_ASKED"
+  echo "Saved in $f: $(perm_summary)"
+  echo "Anything not allowed is denied without asking, so the run never stops at a permission question for it."
+}
+
+cmd_permissions() {
+  local repo_arg="" show=0 repo
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --show) show=1; shift ;;
+      -h|--help) help_for permissions; return 0 ;;
+      -*) die "unknown option: $1 (see: pawl help permissions)" ;;
+      *) repo_arg="$1"; shift ;;
+    esac
+  done
+  repo="$(cd "${repo_arg:-.}" 2>/dev/null && pwd -P)" || die "directory not found: $repo_arg"
+  if [ "$show" -eq 0 ]; then
+    [ -t 0 ] || die "pawl permissions asks in a terminal; use --show to only print them."
+    ask_permissions "$repo"
+  else
+    ac_load_permissions "$repo"
+    echo "Permissions for $(basename "$repo"): $(perm_summary)"
+  fi
+  local tmp; tmp="$(mktemp -d)"
+  ac_permission_rules "$repo" "$tmp" "$tmp/allow" "$tmp/deny"
+  echo "Claude Code rules for the next run:"
+  sed 's/^/  allow  /' "$tmp/allow"; sed 's/^/  deny   /' "$tmp/deny"
+  rm -rf "$tmp"
+  echo "A run already going keeps its rules; they apply from the next pawl start."
+}
+
 cmd_attach() {
   need tmux "brew install tmux"
   local s; s="$(pick_session "${1:-}")"
@@ -455,6 +539,7 @@ cmd_status() {
     repo="$(session_repo "$s")"
     eff="$(effective_settings "$s" "$repo")"
     echo "- $s  ($repo)"
+    [ -f "$sd/run-state" ] && echo "    State: $(cut -f1 "$sd/run-state")$(cut -f3 "$sd/run-state" | sed 's/^./ (&/; s/.$/&)/') since $(cut -f2 "$sd/run-state")"
     [ -s "$sd/prompt.txt" ] && echo "    Goal: $(sed '1s|^/goal ||' "$sd/prompt.txt" | tr '\n' ' ' | sed 's/ *$//')"
     echo "    Reviewer: $(printf '%s\n' "$eff" | sed -n 1p)   Auto-push: $(push_state "$(printf '%s\n' "$eff" | sed -n 2p)" "$repo")"
     if watchdog_pid_alive "$sd"; then echo "    Watchdog: running"; else echo "    Watchdog: OFF"; fi
@@ -643,6 +728,7 @@ cmd_stop() {
   fi
   mkdir -p "$sd"
   rm -f "$sd/stop-requested"
+  ac_set_run_state "$sd" stopped "${AC_STOP_REASON:-pawl stop}"
   printf '%s %s\n' "$(ac_now)" "Stopped via pawl stop${AC_STOP_REASON:+ ($AC_STOP_REASON)} ($n leftover processes ended)" >> "$sd/watchdog.log"
   [ "${AC_STOP_QUIET:-0}" = "1" ] || bash "$HERE/notify.sh" "pawl: $s" "Stopped (pawl stop)." || true
   echo "Session $s stopped.$([ "$n" -gt 0 ] && echo " Also ended $n leftover processes (e.g. a running check or reviewer).")"
@@ -849,6 +935,7 @@ Please follow these steps:
     echo "Commit:     skipped (--no-commit)"
   fi
 
+  if [ -t 0 ] && [ -t 1 ]; then echo; ask_permissions "$(cd "$dir" && pwd -P)"; fi
   echo
   echo "Done. Start the autonomous run with:"
   echo "  pawl start $(printf '%q' "$dir_arg") --plan docs/PLAN.md --reviewer both"
@@ -872,6 +959,7 @@ case "$1" in
   stop) shift; cmd_stop "$@" ;;
   send) shift; cmd_send "$@" ;;
   allow-protected|allow) shift; cmd_allow_protected "$@" ;;
+  permissions|perms) shift; cmd_permissions "$@" ;;
   set) shift; cmd_set "$@" ;;
   config|settings) cmd_config ;;
   test-notify) bash "$HERE/notify.sh" "pawl test" "If you can read this, notifications work." && echo "Test notification sent (desktop$([ -n "$NTFY_TOPIC" ] && echo ' + ntfy'))." ;;

@@ -323,6 +323,20 @@ export interface Status {
 	watchdog: boolean;
 	watchdogLast?: string;
 	stopRequested: boolean; // pawl stop --after-milestone is pending
+	runState?: RunState; // written by the watchdog, the hooks and pawl stop
+}
+
+// state/<s>/run-state: "<state>\t<since>\t<detail>"
+// states: working | waiting | limit | idle | finished | stopped | ended | crashed
+export interface RunState {
+	state: string;
+	since?: string;
+	detail?: string;
+}
+
+export function parseRunState(text: string): RunState | undefined {
+	const [state, since, detail] = text.trim().split('\t');
+	return state ? { state, since: since || undefined, detail: detail || undefined } : undefined;
 }
 
 // The Stop hook writes hook-last ("finished ..." or "aborted ..."); an abort newer than the last check log
@@ -351,6 +365,7 @@ export function readStatus(meta: SessionMeta, alive: boolean): Status {
 		reviewBlocks: readInt(join(sd, 'review-blocks')),
 		watchdog: watchdogAlive(sd),
 		watchdogLast: wdLines[wdLines.length - 1] || undefined,
+		runState: parseRunState(readText(join(sd, 'run-state'))),
 		stopRequested: existsSync(join(sd, 'stop-requested')),
 	};
 }
@@ -374,7 +389,7 @@ export function stripAnsi(s: string): string {
 // Same patterns as watchdog.sh: an open question or approval prompt in the last lines.
 export function looksLikePrompt(lines: string[]): boolean {
 	const tail = lines.slice(-15).map(stripAnsi).join('\n');
-	return /Do you want to|Do you trust|one you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel/i.test(tail);
+	return /Do you want to|Do you trust|one you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel|Esc to (close|dismiss|skip)/i.test(tail);
 }
 
 export function clientsAttached(session: string): number {

@@ -176,9 +176,32 @@ The first time Claude Code runs in a folder, it asks "Do you trust the files in 
 
 - with `--trust`: answers yes for you (for scripts, or folders you know);
 - in a terminal: shows you the question and asks `Trust this folder in Claude Code and start the run? [y/N]`;
-- otherwise (e.g. `/start` from the dashboard): leaves the question open and tells you so. Answer it in the dashboard (Enter on an empty line accepts) or with `pawl attach`; the watchdog also notifies you while Claude waits.
+- otherwise (e.g. `/start` from the dashboard): leaves the question open and tells you so. Answer it in the dashboard (`↑`/`↓` and `Enter` on an empty line go to the question); the watchdog also notifies you while Claude waits.
 
 pawl only reads Claude Code's saved trust (`~/.claude.json`), it never writes it.
+
+### Permissions (asked once, before the run)
+
+In `auto` mode Claude Code still stops at some permission questions, and a run that waits for one is a run that does nothing. So pawl asks first, once per repo: at `init`, and at `start` in a terminal when the repo has no saved answers yet (`pawl permissions [repo]` asks again):
+
+1. May Claude add packages (`npm install`, `pip`/`uv add`, `cargo add`, `brew install` ...)? Default yes.
+2. May it use the network (web pages, web search, `curl`/`wget`)? Default yes.
+3. Commands it may always run, e.g. `make, docker compose`.
+4. Folders or files in the repo it must not read or edit, e.g. `data/private`.
+
+The answers are saved in `~/.pawl/repos/<folder>.env` (`PERMIT_INSTALL`, `PERMIT_NETWORK`, `PERMIT_COMMANDS`, `DENY_PATHS`) and frozen at start like the other per-repo settings. At start they become real Claude Code `allow`/`deny` rules in the run's own settings file (`state/<session>/hook-settings.json`); nothing is written into the repo or your global Claude settings. Whatever is denied is refused without a question, so the run never waits for it. Always denied: `git push --force`, `sudo`, and edits to pawl's own settings and run state. `start` prints a `Permissions:` line; `pawl permissions --show` prints the answers and the rules.
+
+If Claude Code still asks something (a permission or a question), a Notification hook tells you right away ("pawl: needs you"). Answer it in the dashboard.
+
+### Dialogs and run states
+
+The watchdog sorts what Claude Code shows on screen:
+
+- **Harmless popups** (plugin/LSP recommendations, "what's new", release notes, feedback surveys) are closed with `Esc` once the screen has stood still for one interval (`AUTO_DISMISS=1`, the default). Each is logged and notified once. With `AUTO_DISMISS=0` you are notified instead.
+- **Anything that grants access** (workspace trust, folder trust, permission questions) is never answered automatically. You are notified right away with the question.
+- **Usage limit**: you are told right away, with the reset time if Claude Code shows one. The run goes on by itself after the reset.
+
+`pawl status` and the dashboard show the run's state: working, waiting for you (with the question), usage limit, looks finished, stopped, crashed (Claude Code exited with an error, you are notified) or ended.
 
 ## Commands
 
@@ -191,7 +214,8 @@ pawl only reads Claude Code's saved trust (`~/.claude.json`), it never writes it
 | `stop [name] [--after-milestone]` | Stop right away, or after Claude has finished and committed the current milestone (see below) |
 | `send [name] <text>` | Type a message (or a Claude slash command such as `/compact`) into the run |
 | `allow-protected [name] [--list]` | Show, or allow, the test/check-config changes a run is waiting on (see [Protected files](#protected-files-checks-claude-cannot-loosen)) |
-| `attach [name]` | Attach to the tmux session |
+| `permissions [repo] [--show]` | Ask (or show) what Claude may do on its own in a repo, see [Permissions](#permissions-asked-once-before-the-run) |
+| `attach [name]` | Attach to the tmux session (leave with `Ctrl+Q`) |
 | `set reviewer [SLOT] NAME\|LIST` · `set auto-push on\|off` | Change a setting, see [Changing settings](#changing-settings) |
 | `config` | Show the settings files and their values |
 | `test-notify` | Send a test notification |
@@ -225,7 +249,7 @@ A run does **not** end by itself. When the goal is reached and the checks pass, 
 
 ### Ending from inside Claude
 
-`pawl attach`, then `/exit` in Claude (or `Ctrl+C` twice). The window closes after 30 s, the watchdog notices within one `WATCHDOG_INTERVAL` and exits with a "Session ended" notification. A running hook is not cleaned up this way; prefer `pawl stop`.
+`/send /exit` in the dashboard, or `pawl attach`, then `/exit` in Claude (or `Ctrl+C` twice). The window closes after 30 s, the watchdog notices within one `WATCHDOG_INTERVAL` and exits with a "Session ended" notification. A running hook is not cleaned up this way; prefer `pawl stop`.
 
 ### Watchdog: how long it runs and what it reports
 
@@ -234,9 +258,11 @@ The watchdog checks the session every `WATCHDOG_INTERVAL` seconds (default 120) 
 | Message | When |
 |---|---|
 | "Automatic continuation had stopped - continuation prompt sent." | Claude Code showed "Automatic continue stopped"; at most every 10 min, not after `--after-milestone` |
-| "Claude is probably waiting for input/approval." | A question or permission prompt has been on screen for two intervals |
+| "pawl: needs you" | Claude Code asks for a permission or shows a question (right away, through the Notification hook or the screen) |
+| "Closed a dialog in Claude Code …" | A harmless popup was closed with `Esc` (once per kind, see [Dialogs and run states](#dialogs-and-run-states)) |
+| "usage limit" | The usage limit is on screen; says when it resets |
+| "crashed" | Claude Code exited with an error code |
 | "Looks finished: checks passed and no change for N min. … Stop it with: pawl stop …" | No screen change for `STALL_MINUTES` (default 25) and the checks passed for the current repo state; includes the review result |
-| "Usage limit reached - waiting for reset" | No screen change for `STALL_MINUTES` and a usage-limit message on screen |
 | "No screen change for N min. Is Claude stuck?" | No screen change for `STALL_MINUTES` otherwise |
 | "Session ended." | The tmux session ended without `pawl stop` (e.g. `/exit`) |
 
@@ -362,9 +388,11 @@ pawl is still 0.x. Until 1.0 (see [docs/ROADMAP.md](docs/ROADMAP.md)), know thes
 - **Protected files catch the common ways to loosen checks, not all of them.** A weakened assertion
   inside a test, or a check moved into a file pawl does not know, is only reported to the reviewers.
   Add such files to `PROTECTED_REGEX`, and read the diff of a run before you merge it.
-- **Dialogs in Claude Code block a run.** Popups such as plugin recommendations wait for an answer;
-  the watchdog notifies you after about two intervals but does not close them. Answer them in the
-  dashboard (Enter on an empty line) or with `pawl attach`.
+- **Dialogs pawl does not know** still wait for you. Known harmless popups are closed, access questions
+  are notified right away; anything else is notified after one quiet interval. Answer it in the
+  dashboard (`↑`/`↓`, `Enter`, `Esc` on an empty line).
+- **Permission rules are Claude Code's.** They decide what the tools may do, not what a script started
+  by an allowed command does.
 - **The checks themselves have no time limit of their own.** Reviewers and the CI wait are cut down to
   what the Stop hook has left, but a test suite that runs longer than `HOOK_TIMEOUT` still gets the
   hook killed. That stop then shows as "aborted" and is not counted.

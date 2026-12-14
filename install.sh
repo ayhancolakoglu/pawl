@@ -7,7 +7,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 AC_HOME="${AC_HOME:-${PAWL_HOME:-$HOME/.pawl}}"
 BIN="$HOME/.local/bin"
-FILES="pawl auto-claude lib.sh notify.sh verify.sh stop-hook.sh review.sh watchdog.sh"
+FILES="pawl auto-claude lib.sh notify.sh notify-hook.sh verify.sh stop-hook.sh review.sh watchdog.sh"
 LEGACY="$HOME/.auto-claude"
 MAKE_TOPIC=1
 case "${1:-}" in

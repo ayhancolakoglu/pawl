@@ -35,6 +35,7 @@ ac_load_config() {
   REVIEW_TIMEOUT="${REVIEW_TIMEOUT:-600}"
   HOOK_TIMEOUT="${HOOK_TIMEOUT:-1800}"
   CI_TIMEOUT="${CI_TIMEOUT:-900}"
+  AUTO_DISMISS="${AUTO_DISMISS:-1}"
   PERMISSION_MODE="${PERMISSION_MODE:-auto}"
   VERIFY_CMD="${VERIFY_CMD:-}"
   ALLOW_REGEX="${ALLOW_REGEX:-}"
@@ -177,7 +178,7 @@ ac_load_repo_env() {
   fi
   for file in "$inrepo" "$outside"; do
     ac_read_env_file "$file" VERIFY_CMD ALLOW_REGEX FORBIDDEN_REGEX REVIEWER AUTO_PUSH MAX_HOOK_BLOCKS MAX_REVIEW_BLOCKS \
-      PROTECTED_REGEX PROTECTED_MODE HOOK_TIMEOUT CI_TIMEOUT REVIEW_TIMEOUT
+      PROTECTED_REGEX PROTECTED_MODE HOOK_TIMEOUT CI_TIMEOUT REVIEW_TIMEOUT AUTO_DISMISS
   done
   ac_apply_env_overrides
   ac_apply_session_settings "$session"
@@ -402,13 +403,93 @@ ac_budget_warning() {
   echo "Warning: one stop can take ${total}s (checks ~${v}s + review ${r}s + push/CI ${c}s), more than HOOK_TIMEOUT=${h}s. Whatever does not fit is reported as not confirmed, never as passed. Raise HOOK_TIMEOUT or lower REVIEW_TIMEOUT/CI_TIMEOUT."
 }
 
-# ac_hook_settings_json <stop-hook-path> <timeout> [notes-dir]: the hook-settings.json for one run.
-# With a notes dir, Claude may write there through an allow rule. (Not --add-dir: newer Claude Code
-# versions ask whether to trust an added directory and exit when nobody answers.)
+# ac_hook_settings_json <bin-dir> <timeout> [allow-file] [deny-file]: the Claude Code settings for one
+# run: the Stop hook with its timeout, a Notification hook that tells you right away when Claude Code
+# asks for a permission or shows a question, and the run's permission rules (one rule per line).
 ac_hook_settings_json() {
-  perl -MJSON::PP -e 'my %s = (hooks => {Stop => [{hooks => [{
-    type => "command", command => sprintf("bash \"%s\"", $ARGV[0]), timeout => 0 + $ARGV[1] }]}]});
-    if (defined $ARGV[2] && length $ARGV[2]) { my $d = $ARGV[2]; $d =~ s{/+$}{};
-      $s{permissions} = {allow => ["Edit(/$d/**)"]}; }
-    print JSON::PP->new->pretty->canonical->encode(\%s)' "$1" "$2" "${3:-}"
+  perl -MJSON::PP -e '
+    my ($bin, $t, $af, $df) = @ARGV;
+    sub rules { my $f = shift; return [] unless $f && open(my $h, "<", $f); my @r = grep { length } map { chomp; $_ } <$h>; return \@r }
+    my $j = { hooks => {
+      Stop => [{ hooks => [{ type => "command", command => sprintf("bash \"%s/stop-hook.sh\"", $bin), timeout => 0 + $t }] }],
+      Notification => [{ matcher => "permission_prompt|elicitation_dialog",
+        hooks => [{ type => "command", command => sprintf("bash \"%s/notify-hook.sh\"", $bin), timeout => 30 }] }],
+    } };
+    my ($a, $d) = (rules($af), rules($df));
+    $j->{permissions} = { allow => $a, deny => $d } if @$a || @$d;
+    print JSON::PP->new->pretty->canonical->encode($j)' "$1" "$2" "${3:-}" "${4:-}"
 }
+
+# ---------------------------------------------------------------------------------------------------
+# Permissions asked before the run (pawl permissions, and at init/start in a terminal). The answers are
+# saved per repo in ~/.pawl/repos/<folder>.env and become real Claude Code allow/deny rules in the run's
+# own settings file; nothing is written into the repo or into your global Claude settings.
+#   PERMIT_INSTALL=1|0   may Claude add packages (npm install/add, pip/uv add, cargo add, brew ...)
+#   PERMIT_NETWORK=1|0   may Claude fetch web pages and use curl/wget
+#   PERMIT_COMMANDS      extra command prefixes Claude may always run, comma separated ("docker compose,make")
+#   DENY_PATHS           folders or files in the repo Claude must not read or edit, comma separated
+# ---------------------------------------------------------------------------------------------------
+# shellcheck disable=SC2034  # PERMS_ASKED is read by pawl
+ac_load_permissions() { # <repo> [session]: reads the answers (frozen copy inside a run)
+  PERMIT_INSTALL="1"; PERMIT_NETWORK="1"; PERMIT_COMMANDS=""; DENY_PATHS=""; PERMS_ASKED=""
+  local f; f="$(ac_repo_env_file "$1")"
+  if [ -n "${2:-}" ] && [ -f "$AC_STATE_ROOT/$2/repos-env.start" ]; then f="$AC_STATE_ROOT/$2/repos-env.start"; fi
+  ac_read_env_file "$f" PERMIT_INSTALL PERMIT_NETWORK PERMIT_COMMANDS DENY_PATHS PERMS_ASKED
+}
+
+# ac_permission_rules <repo> <state-dir> <allow-out> <deny-out>: writes the rules, one per line
+ac_permission_rules() {
+  local repo="$1" sd="$2" allow="$3" deny="$4" c p old_ifs
+  : > "$allow"; : > "$deny"
+  # Always: no force push, no sudo, and the run's own settings and state stay out of reach of the
+  # file tools (Claude may still write its notes in state/<session>/notes/).
+  printf '%s\n' 'Bash(git push --force *)' 'Bash(git push -f *)' 'Bash(git push --force-with-lease *)' 'Bash(sudo *)' \
+    "Read(/$AC_HOME/config.env)" "Edit(/$AC_HOME/config.env)" "Edit(/$AC_HOME/repos/**)" "Edit(/$AC_HOME/*.json)" \
+    "Edit(/$AC_HOME/state/*/*)" >> "$deny"
+  # Its notes folder (no --add-dir: newer Claude Code asks to trust such a folder and exits)
+  printf 'Edit(/%s/notes/**)\n' "${sd%/}" >> "$allow"
+  if [ "${PERMIT_INSTALL:-1}" = "0" ]; then
+    printf '%s\n' 'Bash(npm install *)' 'Bash(npm i *)' 'Bash(npm add *)' 'Bash(pnpm add *)' 'Bash(yarn add *)' \
+      'Bash(pip install *)' 'Bash(pip3 install *)' 'Bash(uv add *)' 'Bash(uv pip install *)' 'Bash(poetry add *)' \
+      'Bash(cargo add *)' 'Bash(cargo install *)' 'Bash(go get *)' 'Bash(go install *)' 'Bash(gem install *)' \
+      'Bash(brew install *)' 'Bash(apt-get install *)' 'Bash(apt install *)' >> "$deny"
+  fi
+  if [ "${PERMIT_NETWORK:-1}" = "0" ]; then
+    printf '%s\n' 'WebFetch' 'WebSearch' 'Bash(curl *)' 'Bash(wget *)' >> "$deny"
+  fi
+  old_ifs="$IFS"; IFS=','
+  for c in $PERMIT_COMMANDS; do
+    c="$(printf '%s' "$c" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/[[:space:]]*\*$//')"
+    [ -n "$c" ] && printf 'Bash(%s *)\n' "$c" >> "$allow"
+  done
+  for p in $DENY_PATHS; do
+    p="$(printf '%s' "$p" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s|^\./||; s|/*$||')"
+    [ -n "$p" ] || continue
+    printf 'Read(/%s/%s)\nRead(/%s/%s/**)\nEdit(/%s/%s)\nEdit(/%s/%s/**)\n' "$repo" "$p" "$repo" "$p" "$repo" "$p" "$repo" "$p" >> "$deny"
+  done
+  IFS="$old_ifs"
+}
+
+# ---------------------------------------------------------------------------------------------------
+# Dialogs in Claude Code, in one place (watchdog.sh and the dashboard use them).
+#   harmless: tips, "what's new", plugin/LSP recommendations, feedback surveys. With AUTO_DISMISS=1
+#             (default) the watchdog closes them with Esc, logs it and tells you once.
+#   access:   anything that grants access (workspace trust, permission questions). Never answered
+#             automatically; you are told right away, with the question.
+# ---------------------------------------------------------------------------------------------------
+# shellcheck disable=SC2034  # used by watchdog.sh
+AC_DIALOG_ACCESS_RE='Do you trust|one you trust|Do you want to (proceed|make this edit|create|allow|run)|requires? (your )?(approval|permission)|Allow (this|once|always)|Yes, and don.t ask again'
+# shellcheck disable=SC2034
+AC_DIALOG_HARMLESS_RE='[Rr]ecommended (plugin|extension)|[Ii]nstall (the )?(plugin|extension|LSP)|[Ll]anguage server|[Ww]hat.s new|[Rr]elease notes|How is Claude doing|[Rr]ate (this|your) (session|conversation)|[Ff]eedback survey'
+# shellcheck disable=SC2034
+AC_DIALOG_ANY_RE='Do you want to|Do you trust|one you trust|\(y/n\)|\[Y/n\]|Enter to confirm|Esc to cancel|Esc to (close|dismiss|skip)'
+# shellcheck disable=SC2034
+AC_LIMIT_RE='usage limit|limit (reached|will reset)|resets? (at|in) '
+
+# ac_limit_reset <screen-text on stdin>: the reset time Claude Code shows for a usage limit, or nothing
+ac_limit_reset() {
+  grep -Eio '(resets?|reset at|available again)( at| in)? [0-9]{1,2}(:[0-9]{2})? ?([ap]m)?( \([^)]*\))?|try again (at|in) [^.]*' | tail -n 1
+}
+
+# ac_set_run_state <state-dir> <state> [detail]: working | waiting | limit | finished | stopped | crashed
+ac_set_run_state() { printf '%s\t%s\t%s\n' "$2" "$(ac_now)" "${3:-}" > "$1/run-state"; }

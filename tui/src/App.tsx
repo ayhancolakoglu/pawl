@@ -84,10 +84,18 @@ interface Activity {
 }
 
 function claudeTone(status: Status, activity: Activity, now: number): [Tone, string] {
-	if (!status.alive) return ['off', 'session ended'];
-	if (activity.prompt) return ['warn', 'waiting for input?'];
+	const rs = status.runState;
+	if (!status.alive) {
+		if (rs?.state === 'crashed') return ['bad', `crashed${rs.detail ? ` (${rs.detail})` : ''}`];
+		if (rs?.state === 'stopped') return ['off', 'stopped'];
+		return ['off', 'session ended'];
+	}
+	if (rs?.state === 'crashed') return ['bad', `crashed${rs.detail ? ` (${rs.detail})` : ''}`];
+	if (rs?.state === 'limit') return ['warn', `usage limit${rs.detail ? `, ${rs.detail}` : ''}`];
+	if (activity.prompt) return ['warn', rs?.state === 'waiting' && rs.detail ? `waiting for you: ${rs.detail}` : 'waiting for input?'];
 	const idle = now - activity.changedAt;
 	if (idle < 15_000) return ['busy', 'working'];
+	if (rs?.state === 'finished') return ['ok', `looks finished (${rs.detail ?? 'checks passed'})`];
 	return ['warn', `idle ${ago(new Date(activity.changedAt), now)}`];
 }
 
