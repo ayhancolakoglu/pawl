@@ -5,3 +5,4 @@ state/
 .DS_Store
 hook-settings.json
 repos/
+.claude/settings.local.json
