@@ -42,6 +42,9 @@ lefthook install              # once per clone
 
 `LEFTHOOK=0 git commit ...` skips them once; CI runs the same checks anyway.
 
+To let pawl work on pawl itself (in a separate worktree, never the installed checkout) and to feed what
+real runs went through back into the tests, see [docs/dogfooding.md](docs/dogfooding.md).
+
 The smoke tests use a temporary `AC_HOME` and stub `claude`/`agy`/`codex` binaries: they never start a
 real Claude run or call a reviewer.
 
