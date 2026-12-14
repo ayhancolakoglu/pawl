@@ -130,20 +130,23 @@ unchecked.
 - Man-page style `pawl help <command>` stays the source of truth; the docs table is generated
   from or checked against it in CI.
 
-### 7. Install, update, release
+### 7. Install, update, release ✓ done
 
 - ✓ **Single version source** (done): the `VERSION` file, read by the CLI and the dashboard at run time,
   so a release never needs a rebuild of `tui/dist`.
 - ✓ **Release workflow** (done): release-please keeps a release pull request open with the next
   version and the CHANGELOG (hand-written "Unreleased" highlights + the commit list). Merging it by
   hand tags `vX.Y.Z` and creates the GitHub release with that CHANGELOG section; nothing is released
-  before. Still open: attach a tarball (scripts + prebuilt `tui/dist`) to the release for Homebrew.
-- **Homebrew tap** (`ayhancolakoglu/homebrew-tap`, formula `pawl`, depends on `tmux`, optional
-  `node`): `brew install ayhancolakoglu/tap/pawl`, `brew upgrade` for updates. `install.sh`
-  stays for git checkouts and Linux.
-- `pawl version` prints version and commit; `doctor` says when a newer release exists (one
-  GitHub API call, can be turned off).
-- Upgrade notes in the CHANGELOG for anything that touches `config.env` or `state/`.
+  before. With the `RELEASE_TOKEN` secret the release pull request runs CI like any other, so its
+  required checks report.
+- ✓ **Release archive** (done): every release gets `pawl-X.Y.Z.tar.gz` (scripts, `cli/`, prebuilt
+  `tui/dist`, docs, `COMMIT`) and its `.sha256`.
+- ✓ **Homebrew tap** (done; `ayhancolakoglu/homebrew-tap`, formula `pawl`, depends on `tmux` and
+  `node`): `brew install ayhancolakoglu/tap/pawl`, `brew upgrade` for updates. The release workflow
+  writes the formula. `install.sh` stays for git checkouts, release archives and Linux.
+- ✓ `pawl version` prints version and commit; `doctor` and `version` say when a newer release exists
+  (one GitHub API call a day, can be turned off) and how to update this install.
+- ✓ Upgrade notes in the CHANGELOG for anything that touches `config.env` or `state/`.
 
 ### 8. Release 1.0.0
 

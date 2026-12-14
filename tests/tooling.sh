@@ -110,7 +110,7 @@ if git -C "$ROOT" rev-parse HEAD >/dev/null 2>&1; then
   check "Homebrew: the update notice says brew upgrade" bash -c 'PAWL_HOME="$2" bash "$1" version | grep -q "Update with: brew upgrade pawl"' _ "$TMP/brew/bin/pawl" "$BH"
   sed -i.bak 's/^UPDATE_CHECK=.*/UPDATE_CHECK="0"/' "$BH/config.env"
   check "Homebrew: runs use the stable opt/ path, not the Cellar folder" bash -c 'PAWL_HOME="$2" bash "$1" doctor 2>/dev/null | grep -q "installed via homebrew in $3"' _ "$TMP/brew/bin/pawl" "$BH" "$TMP/brew/opt/pawl/libexec"
-  printf '%s\t9.9.9\n' "$(date +%s)" > "$TMP/h1/update-check"
+  mkdir -p "$TMP/h1"; printf '%s\t9.9.9\n' "$(date +%s)" > "$TMP/h1/update-check"
   check "archive: the update notice points at the releases page" bash -c 'PAWL_HOME="$2" UPDATE_CHECK=1 bash "$1/pawl" version | grep -q "releases/latest"' _ "$X" "$TMP/h1"
   refute "archive: pawl does not create config.env on its own" test -e "$TMP/h1/config.env"
 else
@@ -121,7 +121,7 @@ SHA0="$(printf '%064d' 0 | tr 0 a)"
 bash "$HF" 1.2.3 "$SHA0" > "$TMP/pawl.rb"
 check "formula: url, sha256 and version of the release" bash -c 'grep -q "url \"https://github.com/ayhancolakoglu/pawl/releases/download/v1.2.3/pawl-1.2.3.tar.gz\"" "$1" && grep -q "sha256 \"$2\"" "$1"' _ "$TMP/pawl.rb" "$SHA0"
 check "formula: needs tmux and node, links pawl, writes the stable path" bash -c 'grep -q "depends_on \"tmux\"" "$1" && grep -q "depends_on \"node\"" "$1" && grep -q "bin.install_symlink libexec/\"pawl\"" "$1" && grep -q "opt_libexec" "$1"' _ "$TMP/pawl.rb"
-if command -v ruby >/dev/null 2>&1; then check "formula: valid Ruby" ruby -c "$TMP/pawl.rb"; fi
+if command -v ruby >/dev/null 2>&1; then check "formula: valid Ruby" bash -c 'ruby -c "$1" >/dev/null' _ "$TMP/pawl.rb"; fi
 refute "formula: rejects a bad sha256" bash -c 'bash "$1" 1.2.3 xyz >/dev/null 2>&1' _ "$HF"
 refute "formula: rejects a non-https url" bash -c 'bash "$1" 1.2.3 "$2" http://example.com/x.tgz >/dev/null 2>&1' _ "$HF" "$SHA0"
 RW="$ROOT/.github/workflows/release.yml"

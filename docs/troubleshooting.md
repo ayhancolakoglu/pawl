@@ -12,7 +12,7 @@ Claude Code asks once per folder. Until someone answers, the run does nothing.
 - pawl never answers it silently and never writes `~/.claude.json`.
 
 If Claude Code exits right away with "start again ... without --add-dir", you are on pawl older than
-0.4: update (`git pull && ./install.sh`).
+0.4: update (`pawl version` prints the command for your install).
 
 ## The reviewer is "not logged in" or "failed"
 

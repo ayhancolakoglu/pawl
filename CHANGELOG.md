@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Homebrew** (roadmap block 7): `brew install ayhancolakoglu/tap/pawl`, updates with `brew upgrade pawl`.
+  A Homebrew install sets up `~/.pawl/config.env` on its first command; runs keep working across
+  upgrades because their hooks use the stable `opt/pawl` path.
+- **Release archive**: every release has `pawl-X.Y.Z.tar.gz` with its `.sha256` (the scripts, the
+  prebuilt dashboard, docs), for installs without Git or Homebrew (`./install.sh` inside).
+- `pawl version` prints the commit as well (`pawl 0.7.0 (abc1234)`); the update notice gives the
+  update command for your kind of install (Homebrew, git checkout or archive). `pawl doctor` shows how
+  pawl is installed instead of the unused `~/.pawl/hook-settings.json`.
+- **Upgrade note:** nothing to do for existing installs; `config.env` and `state/` are unchanged.
+
 ## [0.6.0](https://github.com/ayhancolakoglu/pawl/compare/v0.5.1...v0.6.0) (2026-12-14)
 
 ### Highlights

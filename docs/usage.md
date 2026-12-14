@@ -72,7 +72,7 @@ The watchdog sorts what Claude Code shows on screen:
 | `doctor` | Check requirements, the Claude Code version, your settings, and whether a newer pawl exists |
 | `clean [--older-than 30d] [--dry-run]` | Remove the state of runs that ended long ago (never a running one) |
 | `update-check [--force]` | Look for a newer pawl release now |
-| `version` · `help [command]` | Version; help, or the details of one command |
+| `version` · `help [command]` | Version and commit (and the update command when a newer release exists); help, or the details of one command |
 
 `name` is optional while only one run is active (`pawl-` may be left out).
 

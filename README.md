@@ -62,6 +62,17 @@ Your global `~/.claude/settings.json` is **not** modified: the hook is loaded on
 
 ## Installation
 
+**Homebrew** (macOS, Linux):
+
+```bash
+brew install ayhancolakoglu/tap/pawl    # pulls in tmux and node
+pawl doctor                             # checks requirements, creates ~/.pawl/config.env
+```
+
+Update with `brew upgrade pawl`.
+
+**Git checkout** (to follow `main` or to contribute):
+
 ```bash
 git clone https://github.com/ayhancolakoglu/pawl.git ~/Projects/pawl
 cd ~/Projects/pawl
@@ -70,6 +81,13 @@ pawl doctor    # checks requirements
 ```
 
 `install.sh` is idempotent, never overwrites your `config.env`, and generates a random ntfy topic on first run (`--no-topic` disables this). Changes in the Git checkout take effect immediately because everything is symlinked, so **updating is `git pull`**.
+
+**Release archive** (no Git, no Homebrew): download `pawl-X.Y.Z.tar.gz` from the
+[latest release](https://github.com/ayhancolakoglu/pawl/releases/latest), check it against the `.sha256`
+next to it, unpack it somewhere permanent and run `./install.sh` inside.
+
+`pawl version` prints the version and the commit it was built from. `pawl version` and `pawl doctor`
+say when a newer release exists and the update command for your kind of install.
 
 ## Quick start
 
@@ -146,7 +164,8 @@ pawl is still 0.x. Until 1.0 (see [docs/ROADMAP.md](docs/ROADMAP.md)), know thes
 ## Uninstall
 
 ```bash
-./install.sh --uninstall          # removes the symlinks, keeps config.env and state/
+brew uninstall pawl               # Homebrew; keeps ~/.pawl
+./install.sh --uninstall          # git checkout or archive: removes the symlinks, keeps config.env and state/
 rm -r ~/.pawl              # also deletes config.env and state/ (logs, notes)
 ```
 
