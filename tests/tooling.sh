@@ -207,12 +207,12 @@ reviewer stderr with PRIVATE-DIFF-LINE and sk-ant-secretsecretsecret
 2026-12-14 09:37:00 agy: skipped (agy not installed)
 LOG
 printf 'RESULT: FAILED (tests)\n' > "$S/run-a/last-verify.log"
-printf '2026-12-14 08:00:00 Watchdog started for old-run\n2026-12-14 08:30:00 Stopped via pawl stop (0 leftover processes ended)\n2026-12-14 08:31:00 tmux session ended - watchdog exiting\n' > "$S/old-run/watchdog.log"
+printf '2026-12-14 08:00:00 Watchdog started for old-run\n2026-12-14 08:30:00 Stopped via pawl stop (0 leftover processes ended)\n2026-12-14 08:30:30 Open prompt detected: Claude crashed? Looks finished?\n2026-12-14 08:31:00 tmux session ended - watchdog exiting\n' > "$S/old-run/watchdog.log"
 printf 'finished\t2026-12-14 11:00:00\tchecks passed\n' > "$S/run-b/run-state"; : > "$S/run-b/watchdog.log"
 O="$(bash "$AN" "$S" 2>&1)"
 check "runs: lists the runs, not other folders" bash -c 'grep -q "^run-a " <<<"$1" && grep -q "^old-run " <<<"$1" && ! grep -q not-a-run <<<"$1" && grep -q "Summary of 3 run" <<<"$1"' _ "$O"
 check "runs: end state from run-state, and from watchdog.log for old runs" bash -c 'grep -Eq "^run-a +crashed +FAILED" <<<"$1" && grep -Eq "^old-run +stopped" <<<"$1"' _ "$O"
-check "runs: counts crashes, hook timeouts, limits, dialogs" bash -c 'grep -q "Crashes: *1" <<<"$1" && grep -q "Hook timeouts: *1" <<<"$1" && grep -q "Usage limits: *1" <<<"$1" && grep -q "Dialogs closed: *1" <<<"$1" && grep -q "Access questions: *1" <<<"$1" && grep -q "Unknown dialogs: *4" <<<"$1" && grep -q "Dialogs waiting: *1" <<<"$1"' _ "$O"
+check "runs: counts crashes, hook timeouts, limits, dialogs" bash -c 'grep -q "Crashes: *1" <<<"$1" && grep -q "Hook timeouts: *1" <<<"$1" && grep -q "Usage limits: *1" <<<"$1" && grep -q "Dialogs closed: *1" <<<"$1" && grep -q "Access questions: *1" <<<"$1" && grep -q "Unknown dialogs: *5" <<<"$1" && grep -q "Dialogs waiting: *1" <<<"$1"' _ "$O"
 check "runs: groups unknown dialogs and masks secrets and paths in them" bash -c 'grep -Eq "2 Run deploy with token=\*\*\* now" <<<"$1" && grep -q "Authorization: \*\*\* \*\*\* to <path>" <<<"$1" && ! grep -Eq "SuperSecret|abc123|key\.txt|two words|dXNlcjpwYXNz" <<<"$1"' _ "$O"
 check "runs: reviewer errors from status lines only" bash -c 'grep -q "Reviewer errors: *3" <<<"$1" && grep -q "codex (ChatGPT): failed (exit 124)" <<<"$1" && grep -q "review: not started" <<<"$1" && grep -q "agy: skipped" <<<"$1"' _ "$O"
 check "runs: never prints reviewer output or secrets from review.log" bash -c '! grep -Eq "PRIVATE-DIFF-LINE|sk-ant" <<<"$1"' _ "$O"

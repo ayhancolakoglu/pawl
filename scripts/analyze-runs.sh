@@ -45,8 +45,9 @@ for d in "$STATE"/*/; do
   end="$(cut -f1 "$d/run-state" 2>/dev/null)"
   if [ -z "$end" ]; then
     # (the watchdog logs "tmux session ended" after a stop or crash too, so those two win)
-    end="$(grep -Eo 'Stopped via|Claude crashed' "$w" 2>/dev/null | tail -n 1)"
-    [ -n "$end" ] || end="$(grep -Eo 'tmux session ended|Looks finished' "$w" 2>/dev/null | tail -n 1)"
+    # (only pawl's own event lines count, not the same words in dialog text)
+    end="$(grep -Eo "${TS}(Stopped via|Claude crashed)" "$w" 2>/dev/null | tail -n 1 | sed -E "s/${TS}//")"
+    [ -n "$end" ] || end="$(grep -Eo "${TS}(tmux session ended|Looks finished)" "$w" 2>/dev/null | tail -n 1 | sed -E "s/${TS}//")"
     case "$end" in
       "Stopped via") end=stopped ;; "Claude crashed") end=crashed ;;
       "tmux session ended") end=ended ;; "Looks finished") end=finished ;; *) end=unknown ;;
