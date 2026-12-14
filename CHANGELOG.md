@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Development: trial of CodeRabbit as an extra AI reviewer on pull requests (`.coderabbit.yaml`). It only
+  comments, reviews against the rules in AGENTS.md, skips release PRs and is not a required check.
 - Development: `tests/smoke.sh` and `tests/tooling.sh` ignore the `GIT_DIR` that git hands a hook. Run as
   the pre-push hook from a git worktree, they used to make their test commits and pushes in the
   developer's own repository.

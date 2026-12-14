@@ -78,6 +78,9 @@ A change is done when all of these hold:
   types `feat fix perf refactor docs test build ci chore style revert`, lower-case scope, at most
   72 characters, no full stop. Checked by `scripts/check-commit-msg.sh` (commit-msg hook and CI).
 - **Squash merge only**: the PR title becomes the single commit on `main`, so it decides the release.
+- **Ask CodeRabbit for a review**: right after you open a pull request, post a comment that is only
+  `@coderabbitai review` (the repo is too small for automatic reviews). Treat its findings like any
+  other reviewer's: verify them, fix what is real, answer the rest on its thread.
 - **Never bump the version by hand.** It lives only in `VERSION`; release-please changes it,
   `.release-please-manifest.json` and the release headings in `CHANGELOG.md`. You only add a line
   per user-visible change under `## Unreleased` in `CHANGELOG.md`.
