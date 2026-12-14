@@ -36,17 +36,24 @@ lock_owner_alive() {
   if [ -z "$p" ]; then sleep 1; p="$(cat "$LOCK/pid" 2>/dev/null || true)"; fi   # just being created
   [ -n "$p" ] && [ "$p" != "$$" ] && kill -0 "$p" 2>/dev/null && grep -qF "watchdog.sh $SESS " < <(ps -p "$p" -o command= 2>/dev/null)
 }
-if ! mkdir "$LOCK" 2>/dev/null; then
+if mkdir "$LOCK" 2>/dev/null; then
+  echo $$ > "$LOCK/pid"
+else
+  # Check and take over a stale lock under a second lock, so two watchdogs cannot both take it over
+  # (one left behind by a killed watchdog is removed after a minute)
+  until mkdir "$LOCK.take" 2>/dev/null; do
+    [ -n "$(find "$LOCK.take" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rm -rf "$LOCK.take"
+    sleep 0.2
+  done
   if lock_owner_alive; then
+    rmdir "$LOCK.take"
     wlog "Another watchdog (pid $(cat "$LOCK/pid" 2>/dev/null)) already watches this run - exiting"
     exit 0
   fi
-  rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || { wlog "Could not take the watchdog lock - exiting"; exit 0; }
+  rm -rf "$LOCK"
+  if ! mkdir "$LOCK" 2>/dev/null; then rmdir "$LOCK.take"; wlog "Could not take the watchdog lock - exiting"; exit 0; fi
+  echo $$ > "$LOCK/pid"; rmdir "$LOCK.take"
 fi
-echo $$ > "$LOCK/pid"
-# Two watchdogs taking over the same stale lock at once: the one whose pid is no longer there leaves
-sleep 1
-if [ "$(cat "$LOCK/pid" 2>/dev/null)" != "$$" ]; then wlog "Another watchdog took the lock - exiting"; exit 0; fi
 trap '[ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$LOCK"' EXIT
 trap 'wlog "Watchdog stopped (signal) - watchdog exiting"; exit 0' TERM INT
 wlog "Watchdog started for $SESS (interval ${WATCHDOG_INTERVAL}s, stall ${STALL_MINUTES} min, auto-dismiss $(onoff_ "${AUTO_DISMISS:-1}"))"
