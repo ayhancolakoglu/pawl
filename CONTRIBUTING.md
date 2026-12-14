@@ -11,7 +11,7 @@ Issues and pull requests are welcome.
   fallback, `stat -f` / `stat -c`). `tests/smoke.sh` runs on both in CI.
 - **English** in code, comments, messages and docs.
 - **Never weaken the checks from inside a run.** Claude must not be able to change how its own work is
-  checked (frozen `.pawl.env`, `--add-dir` only for `notes/`). Keep it that way.
+  checked (frozen `.pawl.env`, write access outside the repo only for `notes/`, through an allow rule in the run's settings). Keep it that way.
 - **Privacy.** Notifications carry short status text only; reviewers get the filtered diff only;
   nothing logs tokens or file contents of forbidden files.
 

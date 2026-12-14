@@ -442,6 +442,14 @@ export function Dashboard({ session, cols, rows, interactive = true, initialTab 
 			} else if (status.alive) flashMsg('Type a message first. Enter on an empty line only answers a dialog Claude is showing.');
 			return;
 		}
+		// While Claude shows a dialog and the line is empty, ↑↓ and Esc go to the dialog, so nobody has to attach
+		const dialog = empty && status.alive && activity.current.prompt && !output;
+		if (dialog && (key.upArrow || key.downArrow || key.escape)) {
+			const k = key.upArrow ? 'Up' : key.downArrow ? 'Down' : 'Escape';
+			goTab('claude');
+			if (!sendKeyToClaude(session, k)) flashMsg('Could not reach the session.');
+			return;
+		}
 		if (key.escape) {
 			if (output) {
 				setOutput(null);
@@ -566,7 +574,7 @@ export function Dashboard({ session, cols, rows, interactive = true, initialTab 
 					</Text>
 				) : status.alive && activity.current.prompt ? (
 					<Text color="yellow" wrap="truncate-end">
-						Claude is waiting for an answer: Enter on an empty line picks its highlighted choice · /attach to choose yourself
+						Claude asks something: ↑↓ choose · Enter confirm · Esc cancel (sent to Claude) · PgUp/PgDn scroll
 					</Text>
 				) : (
 					<Text dimColor wrap="truncate-end">

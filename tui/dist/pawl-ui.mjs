@@ -16413,7 +16413,7 @@ function stripAnsi2(s) {
 function looksLikePrompt(lines) {
   let tail = lines.slice(-15).map(stripAnsi2).join(`
 `);
-  return /Do you want to|Do you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel/i.test(tail);
+  return /Do you want to|Do you trust|one you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel/i.test(tail);
 }
 function clientsAttached(session) {
   let out = run("tmux", ["list-clients", "-t", sessionTarget(session), "-F", "#{client_name}"]);
@@ -16616,7 +16616,7 @@ var REVIEWER_HINTS = [
   },
   {
     name: "attach",
-    summary: "Attach to the tmux session for full control (Ctrl+B, D comes back)",
+    summary: "Attach to the tmux session for full control (Ctrl+Q comes back)",
     run: (_a, _r, ctx) => needAlive(ctx) ?? { kind: "attach", session: ctx.session }
   },
   {
@@ -17126,6 +17126,11 @@ function Dashboard({ session, cols, rows, interactive: interactive2 = !0, initia
       status.alive && activity.current.prompt ? (output && setOutput(null), goTab("claude"), flashMsg(sendKeyToClaude(session, "Enter") ? "Pressed Enter in Claude (its highlighted choice)." : "Could not reach the session.", "ok")) : status.alive && flashMsg("Type a message first. Enter on an empty line only answers a dialog Claude is showing.");
       return;
     }
+    if (empty && status.alive && activity.current.prompt && !output && (key.upArrow || key.downArrow || key.escape)) {
+      let k = key.upArrow ? "Up" : key.downArrow ? "Down" : "Escape";
+      goTab("claude"), sendKeyToClaude(session, k) || flashMsg("Could not reach the session.");
+      return;
+    }
     key.escape ? (output && setOutput(null), setOffset(0)) : key.tab ? go(key.shift ? idx - 1 : idx + 1) : key.meta && /^[1-6]$/.test(ch) ? go(Number(ch) - 1) : empty && key.rightArrow ? go(idx + 1) : empty && key.leftArrow ? go(idx - 1) : key.upArrow ? setOffset((o) => Math.min(maxOffset, o + 1)) : key.downArrow ? setOffset((o) => Math.max(0, Math.min(o, maxOffset) - 1)) : key.pageUp ? setOffset((o) => Math.min(maxOffset, o + panelHeight - 1)) : key.pageDown ? setOffset((o) => Math.max(0, Math.min(o, maxOffset) - panelHeight + 1)) : key.home ? setOffset(maxOffset) : key.end && setOffset(0);
   }, api = useCommandLine({ ctx, active: interactive2, onResult, onNav: (c, k, e) => nav(c, k, e), onQuit: () => done({ kind: "quit" }) }), panelHeight = Math.max(3, rows - 6 - 1 - 2 - api.menuRows - 3 - 1 - 1), panelWidth = Math.max(10, cols - 4);
   (0, import_react30.useEffect)(() => {
@@ -17184,7 +17189,7 @@ function Dashboard({ session, cols, rows, interactive: interactive2 = !0, initia
     /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { borderStyle: "round", borderColor: output ? output.tone === "bad" ? "red" : ACCENT : "gray", flexDirection: "column", width: cols, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(ScrollView, { lines: content.lines, height: panelHeight, offset: scrolled, empty: content.empty }) }),
     /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(CommandMenu, { api, width: cols }),
     /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(PromptBox, { api, width: cols, placeholder }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { paddingX: 1, height: 1, overflow: "hidden", children: flash ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: flash.tone ? FLASH_COLOR[flash.tone] : "yellow", wrap: "truncate-end", children: flash.text }) : status.alive && activity.current.prompt ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: "yellow", wrap: "truncate-end", children: "Claude is waiting for an answer: Enter on an empty line picks its highlighted choice \xB7 /attach to choose yourself" }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { dimColor: !0, wrap: "truncate-end", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Box_default, { paddingX: 1, height: 1, overflow: "hidden", children: flash ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: flash.tone ? FLASH_COLOR[flash.tone] : "yellow", wrap: "truncate-end", children: flash.text }) : status.alive && activity.current.prompt ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { color: "yellow", wrap: "truncate-end", children: "Claude asks something: \u2191\u2193 choose \xB7 Enter confirm \xB7 Esc cancel (sent to Claude) \xB7 PgUp/PgDn scroll" }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Text, { dimColor: !0, wrap: "truncate-end", children: [
       scrolled > 0 ? `\u2191 ${scrolled} lines up (End: follow) \xB7 ` : "",
       "Enter send \xB7 / commands \xB7 Tab switch tab \xB7 \u2191\u2193 PgUp/PgDn scroll \xB7 /help \xB7 Ctrl+C quit"
     ] }) })
@@ -17297,7 +17302,8 @@ Options:
   --status                       print the status as plain text and exit
   --version, --help
 
-Keys: Tab / Shift+Tab switch tabs (complete in the menu), \u2190/\u2192 on an empty line too, \u2191\u2193 PgUp/PgDn scroll,
+Keys: Tab / Shift+Tab switch tabs (complete in the menu), \u2190/\u2192 on an empty line too, \u2191\u2193 PgUp/PgDn scroll
+      (\u2191\u2193 Enter Esc go to Claude while it shows a dialog),
       End follow, Esc clear / close, Ctrl+P/N history, Ctrl+C clear the line, then quit`;
 function parseArgs(argv) {
   let a = { tab: "claude", once: !1, status: !1 };
@@ -17381,7 +17387,7 @@ async function interactive(args2) {
 Press Enter to go back to the dashboard\u2026 `), spawnSync2("bash", ["-c", "read -r _"], { stdio: "inherit" }), session = n.session;
       continue;
     }
-    process.env.TMUX ? spawnSync2("tmux", ["switch-client", "-t", sessionTarget(n.session)], { stdio: "inherit" }) : spawnSync2("tmux", ["attach", "-t", sessionTarget(n.session)], { stdio: "inherit" }), session = n.session, tab2 = "claude";
+    process.env.TMUX ? spawnSync2("tmux", ["switch-client", "-t", sessionTarget(n.session)], { stdio: "inherit" }) : process.env.AC_CLI ? spawnSync2("bash", [process.env.AC_CLI, "attach", n.session], { stdio: "inherit" }) : spawnSync2("tmux", ["attach", "-t", sessionTarget(n.session)], { stdio: "inherit" }), session = n.session, tab2 = "claude";
   }
 }
 function execOnce(line, session) {

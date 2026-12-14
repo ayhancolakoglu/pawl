@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Fix: runs exited at start with newer Claude Code.** Claude Code now asks whether to trust a folder
+  added with `--add-dir` and exits when the answer is "No" or missing. `start` no longer passes
+  `--add-dir`; Claude may write to `state/<session>/notes/` through an `Edit(...)` allow rule in the
+  run's own settings file. Nothing is written to `~/.claude.json`.
+- **Answer Claude's dialogs from the dashboard.** While Claude shows a dialog and the line is empty,
+  `↑`/`↓`, `Enter` and `Esc` go to the dialog, so choosing "Yes"/"No" needs no attach.
+- **`Ctrl+Q` leaves an attached run** (back to the dashboard or the shell; the run keeps going), shown in
+  the run's tmux status line. The binding only acts in `pawl-`/`ac-` sessions and is not set if you bound
+  `Ctrl+Q` yourself. The watchdog also notifies when Claude asks whether to trust a folder.
 - **Time budget of the Stop hook** (roadmap block 2): `HOOK_TIMEOUT` (default 1800 s) is written into
   each run's own hook settings at start. Several reviewers run in parallel, so `REVIEW_TIMEOUT` counts
   once. `CI_TIMEOUT` (default 900 s) bounds the wait for CI; a run still going is "pushed, CI not

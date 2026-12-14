@@ -285,7 +285,11 @@ if command -v tmux >/dev/null 2>&1; then
   check "start exits 0" [ $? -eq 0 ]
   for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$TMP/claude-args.txt" ] && break; sleep 1; done
   check "claude started even without caffeinate" [ -f "$TMP/claude-args.txt" ]
-  check "claude may only write to notes/, not to the hook state" bash -c 'grep -qx -- "--add-dir" "$1" && grep -qx ".*/state/pawl-selftest10/notes" "$1"' _ "$TMP/claude-args.txt"
+  check "no --add-dir (newer Claude Code asks to trust it and exits)" bash -c '! grep -qx -- "--add-dir" "$1"' _ "$TMP/claude-args.txt"
+  check "claude may write to notes/ through an allow rule in the run settings" grep -q '"Edit(//.*/state/pawl-selftest10/notes/\*\*)"' "$AC_HOME/state/pawl-selftest10/hook-settings.json"
+  check "the tmux status line says how to leave" bash -c 'tmux show-options -t "=pawl-selftest10:" status-right 2>/dev/null | grep -q "Ctrl+Q leaves"'
+  check "Ctrl+Q detaches only in pawl sessions" bash -c 'tmux list-keys -T root C-q | grep -q "pawl-\*" && tmux list-keys -T root C-q | grep -q detach-client'
+
   check "rules point to notes/assumptions.md" grep -q 'notes/assumptions.md' "$AC_HOME/state/pawl-selftest10/rules.md"
   check "in-repo settings frozen at start" grep -q 'exit 3' "$AC_HOME/state/pawl-selftest10/repo-env.start"
   printf 'VERIFY_CMD="true"\nREVIEWER="none"\n' > "$S10/.pawl.env"
@@ -490,6 +494,25 @@ EOF
   OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/pawl" start "$T13" --goal x --name trust3 </dev/null 2>&1)"
   check "trust: an already trusted folder is not waited for" bash -c '! grep -q "Claude Code asks" <<<"$1"' _ "$OUT"
   bash "$ROOT/pawl" stop trust3 >/dev/null 2>&1
+  if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; then
+    # a dialog in Claude is answered from the dashboard: arrows and Enter go to Claude, no attach
+    cat > "$TMP/bin/claude" <<EOF
+#!/bin/bash
+echo "Adding a new directory: /tmp/x"; echo "Is this a directory you created or one you trust?"
+echo " > 1. No, exit"; echo "   2. Yes, add it"; echo "Enter to confirm · Esc to cancel"
+stty raw -echo; while :; do dd bs=1 count=1 2>/dev/null | od -An -tx1 >> "$TMP/dialog-keys.txt"; done
+EOF
+    chmod +x "$TMP/bin/claude"; rm -f "$TMP/dialog-keys.txt"
+    PATH="$TMP/bin:$PATH" CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/pawl" start "$T13" --goal x --name dlg13 </dev/null >/dev/null 2>&1
+    U13="smoke-uidlg-$$"
+    tmux new-session -d -s "$U13" -x 120 -y 36 "env -u CI AC_HOME='$AC_HOME' bash '$ROOT/pawl' ui dlg13; sleep 20"
+    dlg_screen() { local i; for i in 1 2 3 4 5 6 7 8 9 10; do tmux capture-pane -p -t "$U13" | grep -q "$1" && return 0; sleep 1; done; return 1; }
+    check "ui: footer says the dialog can be answered here" dlg_screen "Claude asks something"
+    tmux send-keys -t "$U13" Down; sleep 0.5; tmux send-keys -t "$U13" Enter; sleep 1.5
+    check "ui: Down and Enter on an empty line go to Claude's dialog" bash -c 'tr -d " \n" < "$1" | grep -q "1b5b42.*0d"' _ "$TMP/dialog-keys.txt"
+    tmux kill-session -t "$U13" 2>/dev/null
+    bash "$ROOT/pawl" stop dlg13 >/dev/null 2>&1
+  fi
   unset NOTIFY_DRYRUN
 else
   echo "  --   tmux missing, skipped"

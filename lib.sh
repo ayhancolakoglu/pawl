@@ -402,8 +402,13 @@ ac_budget_warning() {
   echo "Warning: one stop can take ${total}s (checks ~${v}s + review ${r}s + push/CI ${c}s), more than HOOK_TIMEOUT=${h}s. Whatever does not fit is reported as not confirmed, never as passed. Raise HOOK_TIMEOUT or lower REVIEW_TIMEOUT/CI_TIMEOUT."
 }
 
-# ac_hook_settings_json <stop-hook-path> <timeout>: the hook-settings.json for one run
+# ac_hook_settings_json <stop-hook-path> <timeout> [notes-dir]: the hook-settings.json for one run.
+# With a notes dir, Claude may write there through an allow rule. (Not --add-dir: newer Claude Code
+# versions ask whether to trust an added directory and exit when nobody answers.)
 ac_hook_settings_json() {
-  perl -MJSON::PP -e 'print JSON::PP->new->pretty->canonical->encode({hooks => {Stop => [{hooks => [{
-    type => "command", command => sprintf("bash \"%s\"", $ARGV[0]), timeout => 0 + $ARGV[1] }]}]}})' "$1" "$2"
+  perl -MJSON::PP -e 'my %s = (hooks => {Stop => [{hooks => [{
+    type => "command", command => sprintf("bash \"%s\"", $ARGV[0]), timeout => 0 + $ARGV[1] }]}]});
+    if (defined $ARGV[2] && length $ARGV[2]) { my $d = $ARGV[2]; $d =~ s{/+$}{};
+      $s{permissions} = {allow => ["Edit(/$d/**)"]}; }
+    print JSON::PP->new->pretty->canonical->encode(\%s)' "$1" "$2" "${3:-}"
 }

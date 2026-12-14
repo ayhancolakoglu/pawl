@@ -41,7 +41,8 @@ Options:
   --status                       print the status as plain text and exit
   --version, --help
 
-Keys: Tab / Shift+Tab switch tabs (complete in the menu), ←/→ on an empty line too, ↑↓ PgUp/PgDn scroll,
+Keys: Tab / Shift+Tab switch tabs (complete in the menu), ←/→ on an empty line too, ↑↓ PgUp/PgDn scroll
+      (↑↓ Enter Esc go to Claude while it shows a dialog),
       End follow, Esc clear / close, Ctrl+P/N history, Ctrl+C clear the line, then quit`;
 
 interface Args {
@@ -174,6 +175,7 @@ async function interactive(args: Args) {
 		// attach: give the window size back so tmux sizes it for this terminal, then come back.
 		// Inside tmux, switch this client over instead (the UI keeps running in its own pane).
 		if (process.env.TMUX) spawnSync('tmux', ['switch-client', '-t', sessionTarget(n.session)], { stdio: 'inherit' });
+		else if (process.env.AC_CLI) spawnSync('bash', [process.env.AC_CLI, 'attach', n.session], { stdio: 'inherit' }); // sets up Ctrl+Q
 		else spawnSync('tmux', ['attach', '-t', sessionTarget(n.session)], { stdio: 'inherit' });
 		session = n.session;
 		tab = 'claude';

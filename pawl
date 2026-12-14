@@ -36,7 +36,7 @@ Run
 Watch
   ui [name]                 Dashboard: live Claude pane, checks, reviews, push/CI, watchdog, slash commands
   status                    Running runs and their settings
-  attach [name]             Attach to the tmux session (detach: Ctrl+B, then D)
+  attach [name]             Attach to the tmux session (leave: Ctrl+Q)
 
 Settings
   set reviewer [SLOT] NAME  Reviewers: agy, codex, a list (agy,codex), both or none; SLOT 1/2 sets one slot
@@ -225,7 +225,7 @@ cmd_start() {
   # The Stop hook of this run, with its own timeout (HOOK_TIMEOUT at start; the hook reads hook-timeout)
   local ht; ht="$(ac_int "$HOOK_TIMEOUT" 1800)"
   echo "$ht" > "$sd/hook-timeout"
-  ac_hook_settings_json "$HERE/stop-hook.sh" "$ht" > "$sd/hook-settings.json"
+  ac_hook_settings_json "$HERE/stop-hook.sh" "$ht" "$sd/notes" > "$sd/hook-settings.json"
   # Session base: checks and reviews cover everything since this commit ("root" = no commits yet)
   git -C "$repo" rev-parse --verify -q HEAD > "$sd/base-sha" 2>/dev/null || echo root > "$sd/base-sha"
 
@@ -270,7 +270,6 @@ else
   echo "Note: neither caffeinate nor systemd-inhibit available - the machine may go to sleep during the run."
 fi
 "${KEEP_AWAKE[@]}" claude --settings "$AC_STATE_DIR/hook-settings.json" --permission-mode "$PERM" \
-  --add-dir "$AC_NOTES_DIR" \
   --append-system-prompt "$(cat "$AC_STATE_DIR/rules.md")" \
   "$(cat "$AC_STATE_DIR/prompt.txt")"
 rc=$?
@@ -281,6 +280,7 @@ EOF
   chmod 700 "$sd/launch.sh"
 
   tmux new-session -d -s "$s" -x 200 -y 50 -c "$repo" "$(printf 'bash %q' "$sd/launch.sh")"
+  leave_key "$s"
   nohup bash "$HERE/watchdog.sh" "$s" "$sd" "$repo" >> "$sd/watchdog.out" 2>&1 &
   echo $! > "$sd/watchdog.pid"
   disown 2>/dev/null || true
@@ -294,7 +294,7 @@ EOF
   echo "Started: $s  (repo: $repo)"
   echo "  Goal:      /goal $goal_text"
   echo "  Reviewer:  $(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")   Auto-push: $(push_state "$AUTO_PUSH" "$repo")   Mode: $PERMISSION_MODE"
-  echo "  Watch:     pawl ui $s      (or: pawl attach $s, detach: Ctrl+B, then D)"
+  echo "  Watch:     pawl ui $s      (or: pawl attach $s, leave with Ctrl+Q)"
   echo "  Stop:      pawl stop $s"
   ac_budget_warning "$sd" | sed 's/^/  /'
 }
@@ -393,11 +393,30 @@ cmd_allow_protected() {
   fi
 }
 
+# leave_key <session>: Ctrl+Q leaves a run's tmux session (back to the dashboard or the shell), and its
+# status line says so. The binding only acts in pawl-/ac- sessions; elsewhere Ctrl+Q passes through.
+# A Ctrl+Q binding of your own is left alone (then Ctrl+B, D still works).
+leave_key() {
+  local cur
+  cur="$(tmux list-keys -T root C-q 2>/dev/null || true)"
+  if [ -z "$cur" ] || printf '%s' "$cur" | grep -q 'pawl-'; then
+    tmux bind-key -n C-q if-shell -F '#{||:#{m:pawl-*,#{session_name}},#{m:ac-*,#{session_name}}}' \
+      'detach-client' 'send-keys C-q' 2>/dev/null || true
+    tmux set-option -t "=$1:" status-right " Ctrl+Q leaves (the run keeps going) " 2>/dev/null || true
+  else
+    tmux set-option -t "=$1:" status-right " Ctrl+B, then D leaves (the run keeps going) " 2>/dev/null || true
+  fi
+  tmux set-option -t "=$1:" status-right-length 50 2>/dev/null || true
+}
+
 cmd_attach() {
   need tmux "brew install tmux"
   local s; s="$(pick_session "${1:-}")"
   # "pawl ui" may have fitted the window to its panel; let tmux size it for this terminal again
   tmux set-option -w -u -t "=$s:" window-size 2>/dev/null || true
+  leave_key "$s"
+  echo "Attaching to $s. Press Ctrl+Q to leave again (the run keeps going)."
+  sleep 1
   exec tmux attach -t "=$s"
 }
 

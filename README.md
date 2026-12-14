@@ -88,7 +88,7 @@ pawl set reviewer agy,codex      # change the reviewers of the running run
 pawl set auto-push off
 pawl send "Please also update the README"
 pawl status        # overview
-pawl attach        # the raw tmux session (detach: Ctrl+B, then D)
+pawl attach        # the raw tmux session (leave with Ctrl+Q; the run keeps going)
 pawl stop --after-milestone   # finish + commit the current milestone, then end
 pawl stop          # stop right away (see "Stopping a run")
 ```
@@ -121,7 +121,7 @@ One terminal for the whole run, built with [Ink](https://github.com/vadimdemedes
 - **Status bar:** session, repo and branch, commits since start, the goal, and the live state of every stage: Claude (working / idle / waiting for input), checks, each reviewer's verdict, push and CI, watchdog, the block counters against their limits, and a pending `stop --after-milestone`.
 - **Tabs:** `1` the live Claude pane (from tmux), `2` the last `verify.sh` log, `3` the review (`review.md` and the end of `review.log`), `4` push/CI, `5` the watchdog log, `6` Claude's `notes/assumptions.md`.
 - **Prompt:** always active, like Claude Code's own. Type and press Enter to send a message into Claude's session; start with `/` for a command (a menu completes it: `↑↓` select, `Tab` complete, `Enter` run). Claude Code's own slash commands go through with a double slash: `//compact` sends `/compact`.
-- **Keys:** `Tab` / `Shift+Tab` switch tabs (`←`/`→` too while the line is empty), `↑↓` `PgUp`/`PgDn` scroll, `End` follows again, `Esc` clears the line or closes a command's output, `Ctrl+P`/`Ctrl+N` history, `Ctrl+C` clears the line and then quits. `Enter` on an empty line answers a dialog Claude is showing (for example "Do you trust the files in this folder?") with its highlighted choice; the footer says when Claude is waiting, and `/attach` lets you pick another choice. Leaving the dashboard never stops the run.
+- **Keys:** `Tab` / `Shift+Tab` switch tabs (`←`/`→` too while the line is empty), `↑↓` `PgUp`/`PgDn` scroll, `End` follows again, `Esc` clears the line or closes a command's output, `Ctrl+P`/`Ctrl+N` history, `Ctrl+C` clears the line and then quits. While Claude shows a dialog (for example "Do you trust the files in this folder?") and the line is empty, `↑`/`↓`, `Enter` and `Esc` go to the dialog, so you can pick any choice without attaching; the footer says when Claude is waiting. Leaving the dashboard never stops the run.
 - **Without a run** (or with `/sessions`) it lists all runs, running and ended; `Enter` opens one, and `/start …` or `/init …` work there too. Ended runs can still be opened to read their logs.
 - `pawl ui --status` prints the same status as plain text; `--once` prints one frame; `--exec "/reviewer agy"` runs one command (all three for scripts).
 
@@ -137,7 +137,7 @@ One terminal for the whole run, built with [Ink](https://github.com/vadimdemedes
 | `/allow list` · `/allow` | Show, or allow (asks `[y/N]` first), the test/check-config changes the run is waiting on |
 | `/goal` · `/goal <condition>` | Show the full goal of the run, or give Claude a new `/goal` (replaces the current one) |
 | `/send <text>` · `//<command>` | Send text exactly as typed, e.g. `/send /compact` or `//compact` |
-| `/attach` | Attach to the tmux session (`Ctrl+B`, `D` comes back to the dashboard) |
+| `/attach` | Attach to the tmux session (`Ctrl+Q` comes back to the dashboard) |
 | `/tab checks` | Show a tab (`claude`, `checks`, `review`, `push`, `watchdog`, `notes`) |
 | `/start [repo] --plan docs/PLAN.md` | Start a run (same options as `pawl start`) and open it |
 | `/init <dir> ["idea"]` | Set up and plan a new project (in the full terminal, then back) |
@@ -346,7 +346,7 @@ The topic is effectively a password: keep it long and random, and don't share it
 ## Security & privacy
 
 - `auto` mode removes many permission prompts from Claude. Only use pawl in repos and folders where you are comfortable with that.
-- **What Claude can write.** The repo, and extra access only to `state/<session>/notes/` (for `assumptions.md`). Its settings for the run (`.pawl.env`, `~/.pawl/repos/<folder>.env`) are frozen at start; the run settings change only through `pawl set`, which you drive. Changes to tests and check configs inside the repo are detected and, where they can weaken the checks, block until you allow them (see [Protected files](#protected-files-checks-claude-cannot-loosen)).
+- **What Claude can write.** The repo, and extra write access only to `state/<session>/notes/` (for `assumptions.md`, through an allow rule in the run's own settings file). Its settings for the run (`.pawl.env`, `~/.pawl/repos/<folder>.env`) are frozen at start; the run settings change only through `pawl set`, which you drive. Changes to tests and check configs inside the repo are detected and, where they can weaken the checks, block until you allow them (see [Protected files](#protected-files-checks-claude-cannot-loosen)).
 - **What pawl does not do.** It is not a sandbox. In `auto` mode Claude Code can run shell commands, and a determined agent could write files outside the repo (including `~/.pawl/`). The run rules forbid it and Claude Code's auto mode checks for it, but pawl detects weakened checks, it cannot make them impossible. Read the diff of a run (`git diff $(cat ~/.pawl/state/<session>/base-sha)`) before you merge it.
 - **What the hook reads.** The repo's working tree and history since the session base, the frozen settings, `state/<session>/settings.env`, and its own counters. It never sources a file from the repo as shell code.
 - **What leaves the machine.** Reviewer prompts (the filtered diff and the list of protected changes) go to Google (`agy`) or OpenAI (`codex`); `git push` goes to your remote only with `AUTO_PUSH=1`; notifications to ntfy.sh carry short status lines with file names, never contents.
