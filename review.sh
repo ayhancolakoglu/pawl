@@ -40,14 +40,13 @@ is_forbidden() { grep -Eiq "$FORBIDDEN_RE" <<<"$1" && ! grep -Eiq "$ALLOW_RE" <<
 # Session base (see lib.sh): review everything since "pawl start", not only the last commit.
 BASE="$(ac_session_base "$SDIR")"
 EXCL=()
-while IFS= read -r cf; do
+# (NUL-separated: git quotes names with a quote, tab or newline, and a quoted name would not match)
+while IFS= read -r -d '' cf; do
   [ -n "$cf" ] || continue
   if is_forbidden "$cf"; then EXCL+=(":(exclude,literal)$cf"); fi
-done <<EOF_FILES
-$( { git -c core.quotepath=off ls-files; git -c core.quotepath=off ls-files --others --exclude-standard
+done < <( { git ls-files -z; git ls-files -z --others --exclude-standard
      # also files that were deleted since the base (their removed lines would show up in the diff)
-     if [ -n "$BASE" ]; then git -c core.quotepath=off diff --name-only "$BASE"; fi; } 2>/dev/null | sort -u)
-EOF_FILES
+     if [ -n "$BASE" ]; then git diff -z --name-only "$BASE"; fi; } 2>/dev/null)
 # Always a plain text diff: a .gitattributes in the repo ("-diff", textconv) must not hide changes.
 AC_DIFF_OPTS="--text --no-textconv --no-ext-diff"
 # "${EXCL[@]+...}" keeps an empty array safe under "set -u" in Bash 3.2.
@@ -62,8 +61,8 @@ else
   fi
 fi
 # new, untracked files (max. 30, excluding forbidden ones)
-UNTRACKED="$(git -c core.quotepath=off ls-files --others --exclude-standard 2>/dev/null \
-  | while IFS= read -r uf; do is_forbidden "$uf" || printf '%s\n' "$uf"; done | head -n 30 || true)"
+UNTRACKED="$(git ls-files -z --others --exclude-standard 2>/dev/null \
+  | while IFS= read -r -d '' uf; do is_forbidden "$uf" || printf '%s\n' "$uf"; done | head -n 30 || true)"
 if [ -n "$UNTRACKED" ]; then
   while IFS= read -r uf; do
     [ -f "$uf" ] || continue

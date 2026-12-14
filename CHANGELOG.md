@@ -18,6 +18,8 @@
   that decide how pawl checks work.
 - Reviewers always get a plain text diff, so a `.gitattributes` that marks files as binary cannot hide
   changes from them, and a diff cut at 100 KB is now said to the reviewer and in `review.md`.
+- Secret files whose names git quotes (a quote, tab or newline in the path) are now filtered out of
+  the reviewers' diff too; before, such a file reached the reviewer.
 
 ## [0.7.0](https://github.com/ayhancolakoglu/pawl/compare/v0.6.0...v0.7.0) (2026-12-14)
 

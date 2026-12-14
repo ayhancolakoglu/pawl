@@ -241,7 +241,7 @@ STUB
 chmod +x "$PRB/codex"
 ( cd "$PRD" && git init -q && echo base > app.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base )
 PRBASE="$(git -C "$PRD" rev-parse HEAD)"
-( cd "$PRD" && echo 'echo changed-line' >> app.sh && printf 'REVIEWER="none"\nALLOW_REGEX="(^|/)\\.env$"\n' > .pawl.env && printf 'API_TOKEN=supersecret123\n' > .env \
+( cd "$PRD" && echo 'echo changed-line' >> app.sh && printf 'REVIEWER="none"\nALLOW_REGEX="(^|/)\\.env$"\n' > .pawl.env && printf 'API_TOKEN=supersecret123\n' > .env && mkdir -p 'd"q' && printf 'quotedsecret987\n' > 'd"q/.env' \
   && printf '*.sh -diff\n' > .gitattributes && mkdir -p tests && echo 'assert true' > tests/app_test.sh && ln -s /dev/zero tests/zero_test.sh \
   && head -c 120000 /dev/zero | tr '\0' 'x' | fold -w 100 > zz.txt \
   && git add -A && git -c user.email=t@t -c user.name=t commit -qm change )
@@ -253,8 +253,13 @@ check "pr review: the reviewer gets the diff, even if .gitattributes marks files
 check "pr review: changed tests are named to the reviewer as protected changes" bash -c 'grep -q "PROTECTED CHANGES" "$1" && grep -q "tests/app_test.sh" "$1"' _ "$TMP/prompt.txt"
 check "pr review: a diff cut at 100 KB is said, to the reviewer and in the comment" bash -c 'grep -q "The diff was cut at 100000" "$1" && grep -q "later changes were not reviewed" "$2"' _ "$TMP/prompt.txt" "$TMP/comment.md"
 check "pr review: secret files stay filtered, even if the PR's .pawl.env allows them" bash -c '! grep -q supersecret123 "$1"' _ "$TMP/prompt.txt"
+check "pr review: a secret file whose name git would quote is filtered too" bash -c '! grep -q quotedsecret987 "$1"' _ "$TMP/prompt.txt"
 prr ISSUES >/dev/null 2>&1; rc=$?
 check "pr review: ISSUES verdict exits 2" bash -c '[ "$1" = 2 ] && grep -q "issues reported" "$2"' _ "$rc" "$TMP/comment.md"
+PRD2="$TMP/prrepo2"; mkdir -p "$PRD2"
+( cd "$PRD2" && git init -q && echo base > app.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base && printf 'X=1\n' > .env && git add -A && git -c user.email=t@t -c user.name=t commit -qm env )
+PATH="$PRB:$PATH" PRB_PROMPT="$TMP/prompt2.txt" bash "$PRR" "$PRD2" "$(git -C "$PRD2" rev-parse HEAD~1)" "$TMP/comment2.md" >/dev/null 2>&1
+check "pr review: a PR with only filtered files says nothing was reviewed, not 'no issues found'" bash -c 'grep -q "nothing reviewed" "$1" && ! grep -q "no issues found" "$1"' _ "$TMP/comment2.md"
 printf '#!/bin/bash\n[ "$1" = login ] && exit 0\nexit 1\n' > "$PRB/codex"
 prr OK >/dev/null 2>&1; rc=$?
 check "pr review: a failing reviewer is 'no usable review', never a pass" bash -c '[ "$1" = 3 ] && grep -q "no usable review" "$2"' _ "$rc" "$TMP/comment.md"

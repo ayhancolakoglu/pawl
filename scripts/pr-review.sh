@@ -26,7 +26,9 @@ REVIEWER_LIST="${REVIEWER:-codex}"
 AC_REVIEWER="$REVIEWER_LIST" bash "$ROOT/review.sh" "$REPO" "$S" >/dev/null 2>&1
 rc=$?
 case "$rc" in
-  0) verdict="no issues found" ;;
+  0) verdict="no issues found"
+     # every change was filtered out: nothing was reviewed, which is not a clean verdict
+     grep -q '^No diff to review' "$SD/review.md" 2>/dev/null && verdict="nothing reviewed (every change was filtered out)" ;;
   2) verdict="issues reported" ;;
   *) verdict="no usable review (the reviewer failed or was not available)" ;;
 esac
