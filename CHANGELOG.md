@@ -63,6 +63,13 @@
   - The hook path is quoted (home folders with spaces); `install.sh` says when `~/.auto-claude` and
     `~/.pawl` both exist.
 
+## [0.4.0](https://github.com/ayhancolakoglu/pawl/compare/v0.3.0...v0.4.0) (2026-12-14)
+
+
+### Features
+
+* ask permissions before the run, handle dialogs, show run states (block 3) ([e1b109d](https://github.com/ayhancolakoglu/pawl/commit/e1b109de6560d2c263ffd2953ee0a1ea968ccd8d))
+
 ## 0.3.0
 
 - Renamed to **pawl**. The `auto-claude` command still works (it forwards to `pawl`), as do
