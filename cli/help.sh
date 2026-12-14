@@ -35,7 +35,7 @@ Setup
   update-check              Look for a newer pawl release now (also done once a day by doctor/ui)
   test-notify               Send a test notification (desktop + ntfy if a topic is set)
   ntfy-topic                Show the ntfy topic to subscribe to (only in your own terminal!)
-  version                   Print the version
+  version                   Print the version and commit
   help [command]            This help, or details for one command
 
 Settings: $AC_HOME/config.env  |  Docs: https://github.com/ayhancolakoglu/pawl#readme

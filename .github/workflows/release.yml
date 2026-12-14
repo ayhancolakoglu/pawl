@@ -2,7 +2,14 @@ name: Release
 
 # release-please keeps one pull request open ("chore: release x.y.z") with the next version, chosen from
 # the commit messages on main, and the CHANGELOG. Nothing is tagged or published until that pull
-# request is merged by hand. Merging it creates the tag vX.Y.Z and the GitHub release.
+# request is merged by hand. Merging it creates the tag vX.Y.Z and the GitHub release, uploads the
+# release archive pawl-X.Y.Z.tar.gz and updates the Homebrew formula.
+#
+# Secret RELEASE_TOKEN (see CONTRIBUTING.md, "Release token"): a fine-grained token for this
+# repository and ayhancolakoglu/homebrew-tap. With it, the release pull request runs CI like any
+# other pull request (GitHub does not start workflows for pull requests made with the built-in
+# GITHUB_TOKEN, so their required checks would wait forever), and the tap gets the new formula.
+# Without it everything else still works.
 
 on:
   push:
@@ -19,20 +26,29 @@ concurrency:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    env:
+      HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
     steps:
+      - name: Note when the release token is missing
+        if: env.HAS_RELEASE_TOKEN != 'true'
+        run: echo "::warning::Secret RELEASE_TOKEN is not set. The release pull request gets no CI run, so its required checks never report; the Homebrew tap is not updated. See CONTRIBUTING.md, Release token."
+
       - id: rp
         uses: googleapis/release-please-action@v4
         with:
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
       # Release pull request opened or updated: move the hand-written "## Unreleased" notes into its
-      # new CHANGELOG section, above the generated commit list.
+      # new CHANGELOG section, above the generated commit list. Pushed with the same token, so this
+      # commit also gets a CI run.
       - name: Check out the release branch
         if: steps.rp.outputs.pr != ''
         uses: actions/checkout@v4
         with:
           ref: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
       - name: Fold "Unreleased" into the release section
         if: steps.rp.outputs.pr != ''
         run: |
@@ -45,10 +61,12 @@ jobs:
           fi
 
       # Release pull request merged: use the full CHANGELOG section (highlights + commits) as the
-      # release notes.
+      # release notes, attach the release archive and update the Homebrew formula.
       - name: Check out the release
         if: steps.rp.outputs.release_created == 'true'
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.rp.outputs.sha }}
       - name: Release notes from CHANGELOG.md
         if: steps.rp.outputs.release_created == 'true'
         env:
@@ -58,3 +76,38 @@ jobs:
         run: |
           bash scripts/changelog.sh section "$VERSION" CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           if [ -s "$RUNNER_TEMP/notes.md" ]; then gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"; fi
+      - name: Attach the release archive
+        id: archive
+        if: steps.rp.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rp.outputs.tag_name }}
+          VERSION: ${{ steps.rp.outputs.version }}
+        run: |
+          archive="$(bash scripts/build-release.sh "$RUNNER_TEMP/dist")"
+          [ "$(basename "$archive")" = "pawl-$VERSION.tar.gz" ] || { echo "::error::archive is $archive, expected pawl-$VERSION.tar.gz"; exit 1; }
+          gh release upload "$TAG" "$archive" "$archive.sha256" --clobber
+          echo "sha256=$(cut -d' ' -f1 "$archive.sha256")" >> "$GITHUB_OUTPUT"
+      - name: Update the Homebrew formula
+        if: steps.rp.outputs.release_created == 'true' && env.HAS_RELEASE_TOKEN == 'true'
+        env:
+          TAP_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          VERSION: ${{ steps.rp.outputs.version }}
+          SHA256: ${{ steps.archive.outputs.sha256 }}
+        run: |
+          bash scripts/homebrew-formula.sh "$VERSION" "$SHA256" > "$RUNNER_TEMP/pawl.rb"
+          tap="$RUNNER_TEMP/tap"
+          if ! git clone -q "https://x-access-token:${TAP_TOKEN}@github.com/ayhancolakoglu/homebrew-tap.git" "$tap"; then
+            echo "::warning::Could not clone ayhancolakoglu/homebrew-tap (missing, or RELEASE_TOKEN has no access to it). Formula not updated:"
+            cat "$RUNNER_TEMP/pawl.rb"
+            exit 0
+          fi
+          mkdir -p "$tap/Formula"
+          cp "$RUNNER_TEMP/pawl.rb" "$tap/Formula/pawl.rb"
+          cd "$tap"
+          git add Formula/pawl.rb
+          if git diff --cached --quiet; then echo "Formula already up to date."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "pawl $VERSION"
+          git push -q origin HEAD

@@ -31,7 +31,7 @@ check "help" bash "$ROOT/pawl" help >/dev/null 2>&1
 check "status" bash "$ROOT/pawl" status >/dev/null 2>&1
 check "doctor" bash "$ROOT/pawl" doctor >/dev/null 2>&1
 check "help is in English" bash -c 'bash "$1" help | grep -q "^Settings$"' _ "$ROOT/pawl"
-check "version" bash -c 'bash "$1" version | grep -Eq "^pawl [0-9]+\.[0-9]+\.[0-9]+$"' _ "$ROOT/pawl"
+check "version" bash -c 'bash "$1" version | grep -Eq "^pawl [0-9]+\.[0-9]+\.[0-9]+( \([0-9a-f]{7}\))?$"' _ "$ROOT/pawl"
 check "help <command> shows the command's usage" bash -c 'bash "$1" help start | grep -q "^Usage: pawl start"' _ "$ROOT/pawl"
 check "<command> --help works too" bash -c 'bash "$1" set --help | grep -q "reviewer SLOT"' _ "$ROOT/pawl"
 check "unknown command -> exit 1 with a hint" bash -c '! bash "$1" bogus >/dev/null 2>&1 && bash "$1" bogus 2>&1 | grep -q "pawl help"' _ "$ROOT/pawl"

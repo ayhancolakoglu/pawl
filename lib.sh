@@ -17,6 +17,47 @@ AC_BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC2034  # used by the scripts that source this file
 AC_VERSION="$(cat "$AC_BIN_DIR/VERSION" 2>/dev/null || echo unknown)"
 
+# How this copy was installed: "homebrew" (the formula writes INSTALL_SOURCE), "git" (a clone) or
+# "archive" (an unpacked release tarball, set up with install.sh).
+ac_install_kind() {
+  if [ -f "$AC_BIN_DIR/INSTALL_SOURCE" ]; then head -n1 "$AC_BIN_DIR/INSTALL_SOURCE"
+  elif [ -e "$AC_BIN_DIR/.git" ]; then echo git
+  else echo archive; fi
+}
+
+# ac_commit: the short commit this copy was built from (COMMIT in a release archive, else git), or nothing
+ac_commit() {
+  local c=""
+  if [ -f "$AC_BIN_DIR/COMMIT" ]; then c="$(head -n1 "$AC_BIN_DIR/COMMIT")"
+  elif [ -e "$AC_BIN_DIR/.git" ] && command -v git >/dev/null 2>&1; then
+    c="$(git -C "$AC_BIN_DIR" rev-parse HEAD 2>/dev/null || true)"
+  fi
+  case "$c" in *[!0-9a-f]*|'') return 0 ;; esac
+  echo "${c:0:7}"
+}
+
+# ac_version_line: "pawl 1.2.3 (abc1234)", or "pawl 1.2.3" when the commit is unknown
+ac_version_line() {
+  local c; c="$(ac_commit)"
+  echo "pawl $AC_VERSION${c:+ ($c)}"
+}
+
+# ac_first_run: a Homebrew install has no install.sh step, so the first pawl command creates the
+# settings folder and config.env (with a random ntfy topic) the way install.sh would.
+ac_first_run() {
+  local topic
+  [ ! -e "$AC_HOME/config.env" ] || return 0
+  mkdir -p "$AC_HOME/state" "$AC_HOME/repos" || return 0
+  cp "$AC_BIN_DIR/config.env.example" "$AC_HOME/config.env" 2>/dev/null || : > "$AC_HOME/config.env"
+  chmod 600 "$AC_HOME/config.env"
+  topic="ac-$(openssl rand -hex 12 2>/dev/null || od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+  if grep -Eq '^NTFY_TOPIC=("")?$' "$AC_HOME/config.env"; then
+    sed "s|^NTFY_TOPIC=.*|NTFY_TOPIC=\"$topic\"|" "$AC_HOME/config.env" > "$AC_HOME/config.env.tmp" \
+      && mv "$AC_HOME/config.env.tmp" "$AC_HOME/config.env" && chmod 600 "$AC_HOME/config.env"
+  fi
+  echo "pawl: created $AC_HOME/config.env (random ntfy topic: pawl ntfy-topic). Next: pawl doctor" >&2
+}
+
 # Tools may live in any of these locations (tmux/gh via Homebrew, claude/codex/uv in ~/.local/bin).
 export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin"
 

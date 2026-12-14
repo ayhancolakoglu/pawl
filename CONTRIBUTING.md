@@ -127,7 +127,36 @@ creates the tag `vX.Y.Z` and the GitHub release with the same CHANGELOG section 
   list. Edit the release pull request to polish the notes before merging.
 - A different version than the commits suggest: add a `Release-As: 1.0.0` footer to a commit on `main`
   (for example in the squash commit's description).
+- **Upgrade notes**: a change that touches `config.env` (a key renamed, removed or with a new meaning)
+  or the layout of `~/.pawl/state/` gets a line starting with `**Upgrade note:**` under `## Unreleased`
+  that says what users have to do, or that nothing is needed.
 - Don't edit `VERSION`, `.release-please-manifest.json` or release headings in `CHANGELOG.md` by hand.
+
+Merging the release pull request also builds `pawl-X.Y.Z.tar.gz` (`scripts/build-release.sh`: the
+files needed to run pawl plus `COMMIT`), attaches it and its `.sha256` to the release, and writes
+`Formula/pawl.rb` in [ayhancolakoglu/homebrew-tap](https://github.com/ayhancolakoglu/homebrew-tap)
+(`scripts/homebrew-formula.sh`). Homebrew installs set `INSTALL_SOURCE` next to the scripts, so pawl
+uses the stable `opt/pawl/libexec` path and creates `~/.pawl/config.env` on first use.
+
+### Release token
+
+GitHub starts no workflows for a pull request that a workflow opened with its built-in
+`GITHUB_TOKEN`. The release pull request would then never get its required checks and could only be
+merged with a bypass. So the release workflow uses the repository secret `RELEASE_TOKEN` when it is
+set:
+
+1. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** →
+   Generate new token. Name `pawl release-please`, the longest expiration you accept, resource owner
+   your account, **Only select repositories**: `pawl` and `homebrew-tap`.
+2. Repository permissions: **Contents: Read and write**, **Pull requests: Read and write** (Metadata:
+   read-only is added by itself). Nothing else.
+3. In `pawl`: Settings → Secrets and variables → Actions → New repository secret, name
+   `RELEASE_TOKEN`, value the token.
+
+The release pull request and its commits are then authored with that token and run CI. Without the
+secret, the workflow warns and falls back to `GITHUB_TOKEN` (no CI on the release pull request, no
+Homebrew update). When the token expires, the release job fails: create a new one and replace the
+secret.
 
 ## Before you open a pull request
 

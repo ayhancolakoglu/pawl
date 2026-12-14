@@ -7,7 +7,16 @@ update_notice() {
   local v
   v="$(ac_update_available)"
   [ -n "$v" ] || return 0
-  echo "Update available: pawl $v (you have $AC_VERSION). Update with: git -C $(printf '%q' "$HERE") pull && $(printf '%q' "$HERE")/install.sh"
+  echo "Update available: pawl $v (you have $AC_VERSION). Update with: $(update_command)"
+}
+
+# update_command: how to update this copy (depends on how it was installed)
+update_command() {
+  case "$(ac_install_kind)" in
+    homebrew) echo "brew upgrade pawl" ;;
+    git) echo "git -C $(printf '%q' "$HERE") pull && $(printf '%q' "$HERE")/install.sh" ;;
+    *) echo "download it from https://github.com/$AC_GITHUB_REPO/releases/latest, unpack it and run install.sh" ;;
+  esac
 }
 
 cmd_update_check() {

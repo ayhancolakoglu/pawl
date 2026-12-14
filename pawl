@@ -10,8 +10,16 @@ while [ -L "$SRC" ]; do
   case "$t" in /*) SRC="$t" ;; *) SRC="$(dirname "$SRC")/$t" ;; esac
 done
 HERE="$(cd "$(dirname "$SRC")" && pwd)"
+# Homebrew: use the stable .../opt/pawl/libexec path the formula wrote, not the versioned Cellar
+# folder. A run's hooks keep that path, and "brew upgrade" deletes the old Cellar folder.
+if [ -f "$HERE/INSTALL_SOURCE" ]; then
+  pawl_stable="$(sed -n 2p "$HERE/INSTALL_SOURCE")"
+  if [ -n "$pawl_stable" ] && [ -f "$pawl_stable/lib.sh" ]; then HERE="$pawl_stable"; fi
+  unset pawl_stable
+fi
 # shellcheck disable=SC1091
 . "$HERE/lib.sh"
+if [ "$(ac_install_kind)" = homebrew ]; then ac_first_run; fi
 ac_load_config
 
 die() { echo "Error: $*" >&2; exit 1; }
@@ -52,7 +60,7 @@ case "$1" in
   doctor) cmd_doctor ;;
   clean) shift; cmd_clean "$@" ;;
   update-check) shift; cmd_update_check "$@" ;;
-  version|-v|--version) echo "pawl $AC_VERSION"; update_notice ;;
+  version|-v|--version) ac_version_line; update_notice ;;
   help|-h|--help) if [ -n "${2:-}" ]; then help_for "$2"; else usage; fi ;;
   *) echo "Unknown command: $1" >&2; echo "Run 'pawl help' for the list of commands." >&2; exit 1 ;;
 esac

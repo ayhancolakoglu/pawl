@@ -33,7 +33,9 @@ cmd_doctor() {
   if command -v gh >/dev/null 2>&1; then
     if gh auth status >/dev/null 2>&1; then echo "OK       gh logged in"; else echo "missing  gh login (only needed for AUTO_PUSH/CI)"; fi
   fi
-  [ -f "$AC_HOME/hook-settings.json" ] && echo "OK       hook-settings.json" || echo "missing  hook-settings.json (run install.sh)"
+  echo "OK       $(ac_version_line), installed via $(ac_install_kind) in $HERE"
+  [ -f "$AC_HOME/config.env" ] && echo "OK       $AC_HOME/config.env" \
+    || echo "missing  $AC_HOME/config.env (run install.sh; defaults are used until then)"
   local repo=""
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then repo="$(git rev-parse --show-toplevel)"; fi
   local cfg
