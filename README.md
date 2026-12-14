@@ -404,7 +404,8 @@ pawl is still 0.x. Until 1.0 (see [docs/ROADMAP.md](docs/ROADMAP.md)), know thes
 ## Files
 
 ```
-pawl          CLI (init/start/attach/status/stop/…)
+pawl                 CLI entry point: loads lib.sh and cli/, dispatches the command
+cli/                 the commands, one file per area (start, stop, watch, settings, permissions, init, …)
 lib.sh               shared functions, config loader
 verify.sh            checks (+ optional push/CI)
 stop-hook.sh         Claude Stop hook (JSON block on failure)
@@ -413,7 +414,8 @@ watchdog.sh          tmux monitoring
 notify.sh            macOS notification + ntfy
 install.sh           symlinks + initial configuration
 tui/                 dashboard (pawl ui): src/ in TypeScript + Ink, dist/ prebuilt bundle
-                     (App.tsx screens, prompt.tsx command line, commands.ts slash commands, state.ts files)
+                     (Dashboard.tsx + ui/ the dashboard, SessionPicker.tsx run list, prompt.tsx command line,
+                     commands.ts slash commands, state.ts files)
 config.env.example   configuration template
 hook-settings.json.tmpl  template for the hook settings
 docs/ROADMAP.md      plan to 1.0.0

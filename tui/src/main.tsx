@@ -6,15 +6,11 @@
 import React from 'react';
 import { render, renderToString } from 'ink';
 import { spawnSync } from 'node:child_process';
-import {
-	Dashboard,
-	SessionPicker,
-	TABS,
-	fittedSessions,
-	useTermSize,
-	type ExitAction,
-	type TabId,
-} from './App.js';
+import { Dashboard } from './Dashboard.js';
+import { fittedSessions, type ExitAction } from './exit.js';
+import { SessionPicker } from './SessionPicker.js';
+import { TABS, type TabId } from './ui/tabs.js';
+import { useTermSize } from './useTermSize.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execute } from './commands.js';

@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck -S warning -s bash pawl auto-claude lib.sh notify.sh notify-hook.sh verify.sh stop-hook.sh review.sh watchdog.sh install.sh scripts/*.sh tests/tooling.sh
+        run: shellcheck -S warning -s bash pawl auto-claude lib.sh notify.sh notify-hook.sh verify.sh stop-hook.sh review.sh watchdog.sh install.sh cli/*.sh scripts/*.sh tests/tooling.sh
       - name: Tooling tests (commit message check, CHANGELOG helpers, version source)
         run: bash tests/tooling.sh
 
