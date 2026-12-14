@@ -1,7 +1,8 @@
 # Roadmap to 1.0.0
 
-Status: 0.3.x (December 2026). This file plans what has to happen before pawl is tagged 1.0.0,
-in the order it should land. Each numbered block below is meant to be one pull request.
+Status: 0.7.0 (December 2026). Blocks 1-7 are released; block 8 (release 1.0.0) has not started.
+This file plans what has to happen before pawl is tagged 1.0.0, in the order it should land.
+Each numbered block below is meant to be one pull request.
 
 ## What 1.0.0 means
 
@@ -16,7 +17,7 @@ in the order it should land. Each numbered block below is meant to be one pull r
   folder layout are documented and only change with a deprecation period (SemVer).
 - **Documented and tested** well enough that someone else can use it, report a bug and contribute.
 
-## Where we are (0.2.x)
+## Where we were at 0.2.x
 
 Done: `init`/`start`/`stop`/`status`/`attach`/`send`/`set`/`config`, Stop hook with checks, reviewers
 (agy, codex, ordered lists) and push/CI, watchdog, notifications (macOS + ntfy), dashboard with slash
