@@ -9,7 +9,7 @@ set -uo pipefail
 
 TYPES="feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert"
 # Lines an AI coding tool adds by itself (case-insensitive, extended regex)
-ATTRIBUTION='^co-authored-by:.*(claude|anthropic)|^claude-session:|claude\.ai/code|generated (with|by) \[?claude|requested by .*project thread'
+ATTRIBUTION='^co-authored-by:.*(claude|anthropic)|^claude-session:|claude\.ai/code|^[^[:alnum:]]*generated (with|by) \[?claude|^[^[:alnum:]]*requested by .*project thread'
 
 if [ "${1:-}" = "--title" ]; then
   [ $# -eq 2 ] || { echo "Usage: $0 --title <text>" >&2; exit 2; }

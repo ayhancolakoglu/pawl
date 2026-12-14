@@ -33,6 +33,7 @@ refute "message file: rejects Co-Authored-By: Claude" msgfile 'fix: x\n\nbody\n\
 refute "message file: rejects a Claude-Session link" msgfile 'fix: x\n\nClaude-Session: https://claude.ai/code/session_01ABC\n'
 refute "message file: rejects \"Generated with Claude Code\"" msgfile 'docs: x\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n'
 refute "title: rejects a claude.ai link" title "fix: see https://claude.ai/code/session_01ABC"
+check "message file: may describe the rule in prose" msgfile 'ci: x\n\nRejects lines like "Generated with Claude Code".\n'
 check "message file: keeps other co-authors" msgfile 'fix: x\n\nCo-Authored-By: Jane Doe <jane@example.com>\n'
 check "message file: ignores the diff of git commit -v" msgfile 'fix: x\n# ------------------------ >8 ------------------------\n+Co-Authored-By: Claude <noreply@anthropic.com>\n'
 check "names the attribution line on failure" bash -c 'printf "fix: x\n\nClaude-Session: y\n" > "$2"; bash "$1" "$2" 2>&1 | grep -q "attribution"' _ "$ROOT/scripts/check-commit-msg.sh" "$TMP/msg2"
