@@ -14,7 +14,9 @@ bad() { FAILN=$((FAILN+1)); echo "  FAIL $1"; }
 check() { local d="$1"; shift; if "$@"; then ok "$d"; else bad "$d"; fi; }
 refute() { local d="$1"; shift; if "$@"; then bad "$d"; else ok "$d"; fi; }
 title() { bash "$ROOT/scripts/check-commit-msg.sh" --title "$1" >/dev/null 2>&1; }
-msgfile() { printf '%b' "$1" > "$TMP/msg"; bash "$ROOT/scripts/check-commit-msg.sh" "$TMP/msg" >/dev/null 2>&1; }
+# The fixtures use git's default comment character, whatever the developer's own git config says
+msgfile() { printf '%b' "$1" > "$TMP/msg"; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.commentChar GIT_CONFIG_VALUE_0='#' \
+  bash "$ROOT/scripts/check-commit-msg.sh" "$TMP/msg" >/dev/null 2>&1; }
 
 echo "[1] Commit messages and pull request titles"
 for t in "feat: answer dialogs from the dashboard" "fix(watchdog): notice the trust dialog" \
@@ -35,7 +37,7 @@ refute "message file: rejects \"Generated with Claude Code\"" msgfile 'docs: x\n
 refute "title: rejects a claude.ai link" title "fix: see https://claude.ai/code/session_01ABC"
 check "message file: may describe the rule in prose" msgfile 'ci: x\n\nRejects lines like "Generated with Claude Code".\n'
 check "message file: keeps other co-authors" msgfile 'fix: x\n\nCo-Authored-By: Jane Doe <jane@example.com>\n'
-check "message file: ignores the diff of git commit -v" msgfile 'fix: x\n# ------------------------ >8 ------------------------\n# Do not modify or remove the line above.\n+Co-Authored-By: Claude <noreply@anthropic.com>\n'
+check "message file: ignores the diff of git commit -v" msgfile 'fix: x\n# ------------------------ >8 ------------------------\n# Do not modify or remove the line above.\n+see https://claude.ai/code/x\n'
 refute "message file: rejects a claude.ai chat link" msgfile 'fix: x\n\nsee https://claude.ai/chat/abc\n'
 refute "message file: rejects attribution in a fixup! commit" msgfile 'fixup! fix: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n'
 check "message file: keeps a co-author named Jean-Claude" msgfile 'fix: x\n\nCo-Authored-By: Jean-Claude Dupont <jc@example.com>\n'
