@@ -260,6 +260,18 @@ PRD2="$TMP/prrepo2"; mkdir -p "$PRD2"
 ( cd "$PRD2" && git init -q && echo base > app.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base && printf 'X=1\n' > .env && git add -A && git -c user.email=t@t -c user.name=t commit -qm env )
 PATH="$PRB:$PATH" PRB_PROMPT="$TMP/prompt2.txt" bash "$PRR" "$PRD2" "$(git -C "$PRD2" rev-parse HEAD~1)" "$TMP/comment2.md" >/dev/null 2>&1
 check "pr review: a PR with only filtered files says nothing was reviewed, not 'no issues found'" bash -c 'grep -q "nothing reviewed" "$1" && ! grep -q "no issues found" "$1"' _ "$TMP/comment2.md"
+PRD3="$TMP/prrepo3"; mkdir -p "$PRD3"
+( cd "$PRD3" && git init -q && printf '.env\n' > .gitignore && echo base > app.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base \
+  && printf 'ignoredsecret555\n' > .env && printf 'x\n' > "$(printf '.env\n.env.example')" && echo more >> app.sh )
+PATH="$PRB:$PATH" PRB_PROMPT="$TMP/prompt3.txt" bash "$PRR" "$PRD3" "$(git -C "$PRD3" rev-parse HEAD)" "$TMP/comment3.md" >/dev/null 2>&1
+check "pr review: an untracked name with a newline cannot smuggle in a forbidden file" bash -c 'grep -q "more" "$1" && ! grep -q ignoredsecret555 "$1"' _ "$TMP/prompt3.txt"
+REVIEWER=none bash "$PRR" "$PRD3" "$(git -C "$PRD3" rev-parse HEAD)" "$TMP/comment4.md" >/dev/null 2>&1
+check "pr review: with no reviewer the comment says nothing was reviewed" bash -c 'grep -q "nothing reviewed" "$1" && ! grep -q "no issues found" "$1"' _ "$TMP/comment4.md"
+PRD4="$TMP/linkrepo"; mkdir -p "$PRD4/sd"
+( cd "$PRD4" && git init -q && echo a > cfg.toml && git add -A && git -c user.email=t@t -c user.name=t commit -qm base && git rev-parse HEAD > sd/base-sha && ln -s cfg.toml .ruff.toml )
+lid1="$(cd "$PRD4" && echo c > cfg.toml && . "$ROOT/lib.sh" && ac_protected_scan "$PRD4/sd" | grep ruff)"
+lid2="$(cd "$PRD4" && echo d > cfg.toml && . "$ROOT/lib.sh" && ac_protected_scan "$PRD4/sd" | grep ruff)"
+check "protected scan: a protected symlink's id changes when the file behind it changes" bash -c '[ -n "$1" ] && [ -n "$2" ] && [ "$1" != "$2" ]' _ "$lid1" "$lid2"
 printf '#!/bin/bash\n[ "$1" = login ] && exit 0\nexit 1\n' > "$PRB/codex"
 prr OK >/dev/null 2>&1; rc=$?
 check "pr review: a failing reviewer is 'no usable review', never a pass" bash -c '[ "$1" = 3 ] && grep -q "no usable review" "$2"' _ "$rc" "$TMP/comment.md"

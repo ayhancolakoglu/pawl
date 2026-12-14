@@ -60,18 +60,19 @@ else
     DIFF="$(git diff $AC_DIFF_OPTS 'HEAD~1' HEAD -- . ${EXCL[@]+"${EXCL[@]}"} 2>/dev/null || true)"
   fi
 fi
-# new, untracked files (max. 30, excluding forbidden ones)
-UNTRACKED="$(git ls-files -z --others --exclude-standard 2>/dev/null \
-  | while IFS= read -r -d '' uf; do is_forbidden "$uf" || printf '%s\n' "$uf"; done | head -n 30 || true)"
-if [ -n "$UNTRACKED" ]; then
-  while IFS= read -r uf; do
-    [ -f "$uf" ] || continue
-    DIFF="$DIFF
+# new, untracked files (max. 30, excluding forbidden ones). NUL-separated to the end: a name with a
+# newline could otherwise be split into allowed-looking parts; such names are left out entirely.
+n_untracked=0
+while IFS= read -r -d '' uf; do
+  [ "$n_untracked" -lt 30 ] || break
+  case "$uf" in *"
+"*) continue ;; esac
+  is_forbidden "$uf" && continue
+  [ -f "$uf" ] || continue
+  n_untracked=$((n_untracked + 1))
+  DIFF="$DIFF
 $(git diff $AC_DIFF_OPTS --no-index -- /dev/null "$uf" 2>/dev/null || true)"
-  done <<EOF
-$UNTRACKED
-EOF
-fi
+done < <(git ls-files -z --others --exclude-standard 2>/dev/null)
 DIFF_BYTES="$(printf '%s' "$DIFF" | wc -c | tr -d ' ')"
 DIFF="$(printf '%s' "$DIFF" | head -c 100000)"
 CUT=""

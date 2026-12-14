@@ -28,7 +28,8 @@ rc=$?
 case "$rc" in
   0) verdict="no issues found"
      # every change was filtered out: nothing was reviewed, which is not a clean verdict
-     grep -q '^No diff to review' "$SD/review.md" 2>/dev/null && verdict="nothing reviewed (every change was filtered out)" ;;
+     grep -q '^No diff to review' "$SD/review.md" 2>/dev/null && verdict="nothing reviewed (every change was filtered out)"
+     [ -s "$SD/review.md" ] || verdict="nothing reviewed (no reviewer ran)" ;;
   2) verdict="issues reported" ;;
   *) verdict="no usable review (the reviewer failed or was not available)" ;;
 esac

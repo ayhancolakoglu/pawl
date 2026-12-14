@@ -352,8 +352,12 @@ ac_protected_scan() {
   } | sort -u | while IFS='	' read -r st p; do
     [ -n "$p" ] || continue
     old_exists=0; git cat-file -e "$base:$p" 2>/dev/null && old_exists=1
-    src="$p"   # a symlink is never followed (it could point at /dev/zero): its target path is hashed
-    if [ -L "$p" ]; then src=/dev/null; id="link-$(readlink "$p" | ac_sha | cut -d' ' -f1)"
+    # A symlink is read only when it points at a regular file (not /dev/zero or a pipe); its id covers
+    # the target path and content, so an approval does not survive a change behind the link.
+    src="$p"
+    if [ -L "$p" ]; then
+      [ -f "$p" ] || src=/dev/null
+      id="link-$( { readlink "$p"; cat "$src"; } 2>/dev/null | ac_sha | cut -d' ' -f1)"
     elif [ "$st" = "D" ] || [ ! -e "$p" ]; then id="deleted"; else id="$(ac_sha < "$p" | cut -d' ' -f1)"; fi
     if grep -Eq "$AC_AGENT_CONFIG_RE" <<<"$p"; then
       printf 'block\tagent-config\t%s\t%s\n' "$p" "$id"
