@@ -2,6 +2,9 @@
 # tests/tooling.sh - tests for the development tools in scripts/ (commit message check, CHANGELOG
 # helpers for the release workflow, release archive, Homebrew formula) and the single version source. Exit 0 = everything ok.
 set -uo pipefail
+# Run from a git hook in a worktree (lefthook pre-push), git exports GIT_DIR and friends: left set,
+# every test repo below would be the developer's own repository (commits, config, pushes to origin)
+while read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 TMP="$(mktemp -d /tmp/pawl-tooling.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
@@ -147,6 +150,12 @@ DOC_CMDS="$(grep -E '^\| `[a-z]' "$ROOT/docs/usage.md" | cut -d'|' -f2 | grep -o
 check "every command in 'pawl help' is in the docs/usage.md command table" bash -c 'for c in $1; do grep -qx "$c" <<<"$2" || { echo "missing in docs/usage.md: $c"; exit 1; }; done' _ "$HELP_CMDS" "$DOC_CMDS"
 check "the docs/usage.md command table lists no command 'pawl help' does not know" bash -c 'for c in $2; do grep -qx "$c" <<<"$1" || { echo "not in pawl help: $c"; exit 1; }; done' _ "$HELP_CMDS" "$DOC_CMDS"
 
+
+echo "  [tests] a git hook's repository variables do not reach the test repos"
+for f in smoke tooling; do
+  check "$f.sh clears git's repository variables before it makes test repos" \
+    grep -q 'unset "$v"; done < <(git rev-parse --local-env-vars)' "$ROOT/tests/$f.sh"
+done
 echo
 echo "Result: $PASS ok, $FAILN failed"
 [ "$FAILN" -eq 0 ]

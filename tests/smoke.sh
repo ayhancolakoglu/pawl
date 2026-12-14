@@ -2,6 +2,9 @@
 # tests/smoke.sh - self-test without a real Claude run and without network/reviewer costs.
 # Uses a temporary AC_HOME and mini Git repos; cleans up afterwards. Exit 0 = everything ok.
 set -uo pipefail
+# Run from a git hook in a worktree (lefthook pre-push), git exports GIT_DIR and friends: left set,
+# every test repo below would be the developer's own repository (commits, config, pushes to origin)
+while read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 TMP="$(mktemp -d /tmp/pawl-smoketest.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT

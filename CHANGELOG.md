@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Development: `tests/smoke.sh` and `tests/tooling.sh` ignore the `GIT_DIR` that git hands a hook. Run as
+  the pre-push hook from a git worktree, they used to make their test commits and pushes in the
+  developer's own repository.
+
 ## [0.7.0](https://github.com/ayhancolakoglu/pawl/compare/v0.6.0...v0.7.0) (2026-12-14)
 
 ### Highlights
