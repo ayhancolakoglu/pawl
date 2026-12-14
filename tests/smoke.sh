@@ -889,6 +889,41 @@ OUT="$(PATH="$TMP/bin:$PATH" UPDATE_CHECK=1 bash "$ROOT/pawl" update-check --for
 check "update-check offline: a calm message" grep -q 'Could not reach GitHub' <<<"$OUT"
 rm -f "$TMP/bin/curl" "$AC_HOME/update-check"
 
+echo "[20] Linux on par with macOS: notify-send, install hints, PATH for bash and zsh"
+if command -v osascript >/dev/null 2>&1; then
+  echo "  --   osascript present (macOS): notify-send path not used, skipped"
+else
+  NB="$TMP/nsbin"; mkdir -p "$NB"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$@" >> "%s/notify-send.txt"\n' "$TMP" > "$NB/notify-send"; chmod +x "$NB/notify-send"
+  rm -f "$TMP/notify-send.txt"
+  PATH="$NB:$PATH" NTFY_TOPIC="" bash "$ROOT/notify.sh" "pawl: Session ended" 'a "quoted" $message'
+  check "notify.sh uses notify-send on Linux, text passed as arguments" bash -c 'grep -qx -- "--app-name=pawl" "$1" && grep -qx -- "--urgency=normal" "$1" && grep -qx "pawl: Session ended" "$1" && grep -qxF "a \"quoted\" \$message" "$1"' _ "$TMP/notify-send.txt"
+  rm -f "$TMP/notify-send.txt"
+  PATH="$NB:$PATH" NTFY_TOPIC="" bash "$ROOT/notify.sh" "pawl: needs you (app)" "Do you want to proceed?"
+  check "messages that need you are critical (stay on screen)" grep -qx -- "--urgency=critical" "$TMP/notify-send.txt"
+  printf '#!/bin/bash\nexit 1\n' > "$NB/notify-send"
+  PATH="$NB:$PATH" NTFY_TOPIC="" bash "$ROOT/notify.sh" "t" "m"
+  check "a failing notify-send (no desktop, e.g. over SSH) does not fail notify.sh" [ $? -eq 0 ]
+fi
+check "install hints name a package manager command" bash -c '. "$1/lib.sh"; ac_pkg_hint tmux | grep -Eq "(brew|apt|dnf|pacman|zypper) .*tmux|package manager"' _ "$ROOT"
+check "tmux and node hints are no longer macOS-only" bash -c '! grep -n "brew install tmux\|brew install node" "$1"/cli/*.sh' _ "$ROOT"
+if [ "$(uname -s)" = Darwin ]; then RC_BASH=.bash_profile; else RC_BASH=.bashrc; fi
+H3="$TMP/h3"; mkdir -p "$H3"
+HOME="$H3" SHELL=/bin/bash bash -c 'unset AC_HOME PAWL_HOME; bash "$1" --no-topic; bash "$1" --no-topic' _ "$ROOT/install.sh" >/dev/null 2>&1
+check "install.sh adds ~/.local/bin to PATH for bash ($RC_BASH), once" bash -c '[ "$(grep -c "\.local/bin" "$1")" = 1 ]' _ "$H3/$RC_BASH"
+H4="$TMP/h4"; mkdir -p "$H4"
+HOME="$H4" SHELL=/bin/zsh bash -c 'unset AC_HOME PAWL_HOME; bash "$1" --no-topic' _ "$ROOT/install.sh" >/dev/null 2>&1
+check "install.sh adds ~/.local/bin to PATH for zsh (.zshrc)" grep -q '\.local/bin' "$H4/.zshrc"
+H5="$TMP/h5"; mkdir -p "$H5"
+HOME="$H5" SHELL=/bin/bash PATH="$H5/.local/bin:$PATH" bash -c 'unset AC_HOME PAWL_HOME; bash "$1" --no-topic' _ "$ROOT/install.sh" >/dev/null 2>&1
+check "install.sh leaves shell files alone when ~/.local/bin is already on PATH" [ ! -e "$H5/$RC_BASH" ]
+H6="$TMP/h6"; mkdir -p "$H6" "$TMP/noossl"
+for t in bash cat chmod cp cut date dirname grep ln mkdir mv od pwd readlink rm sed tr uname basename env; do
+  p="$(command -v "$t" 2>/dev/null)" && ln -sf "$p" "$TMP/noossl/$t"
+done
+HOME="$H6" SHELL=/bin/sh PATH="$TMP/noossl" "$TMP/noossl/bash" -c 'unset AC_HOME PAWL_HOME; bash "$1"' _ "$ROOT/install.sh" >/dev/null 2>&1
+check "install.sh makes an ntfy topic without openssl" grep -Eq '^NTFY_TOPIC="ac-[0-9a-f]{24}"$' "$H6/.pawl/config.env"
+
 echo
 echo "Result: $PASS ok, $FAILN failed"
 [ "$FAILN" -eq 0 ]

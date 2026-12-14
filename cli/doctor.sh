@@ -22,8 +22,11 @@ cmd_doctor() {
   if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 20 ] 2>/dev/null; then
     echo "OK       node $(node --version) (for pawl ui)"
   else echo "optional node 20+ missing (only needed for pawl ui)"; fi
-  if command -v osascript >/dev/null 2>&1; then echo "OK       osascript"
-  else echo "optional osascript missing (no desktop notifications; ntfy still works)"; fi
+  if command -v osascript >/dev/null 2>&1; then echo "OK       osascript (desktop notifications)"
+  elif command -v notify-send >/dev/null 2>&1; then
+    if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}${DBUS_SESSION_BUS_ADDRESS:-}" ]; then echo "OK       notify-send (desktop notifications)"
+    else echo "optional notify-send found, but no desktop session here (e.g. over SSH): only ntfy will reach you"; fi
+  else echo "optional no desktop notifications (macOS: osascript, Linux: $(ac_pkg_hint libnotify-bin)); ntfy still works"; fi
   if command -v codex >/dev/null 2>&1; then
     if codex login status >/dev/null 2>&1; then echo "OK       codex logged in"; else echo "missing  codex login (run 'codex login' once)"; fi
   fi

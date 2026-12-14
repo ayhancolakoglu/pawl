@@ -19,7 +19,7 @@ cmd_start() {
     esac
   done
   [ -n "$repo_arg" ] || repo_arg="."
-  need tmux "Install it with: brew install tmux"
+  need tmux "Install it with: $(ac_pkg_hint tmux)"
   need claude "Install Claude Code: https://code.claude.com"
   local repo
   repo="$(cd "$repo_arg" 2>/dev/null && pwd -P)" || die "directory not found: $repo_arg"

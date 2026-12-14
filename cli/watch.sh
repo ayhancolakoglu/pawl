@@ -3,7 +3,7 @@
 # Sourced by pawl (after lib.sh and the helpers die/onoff/need); defines functions only.
 
 cmd_attach() {
-  need tmux "brew install tmux"
+  need tmux "Install it with: $(ac_pkg_hint tmux)"
   local s; s="$(pick_session "${1:-}")"
   # "pawl ui" may have fitted the window to its panel; let tmux size it for this terminal again
   tmux set-option -w -u -t "=$s:" window-size 2>/dev/null || true
@@ -14,7 +14,7 @@ cmd_attach() {
 }
 
 cmd_ui() {
-  need node "The dashboard needs Node.js 20 or newer (https://nodejs.org or: brew install node)."
+  need node "The dashboard needs Node.js 20 or newer (https://nodejs.org or: $(ac_pkg_hint node))."
   local major
   major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
   [ "$major" -ge 20 ] 2>/dev/null || die "the dashboard needs Node.js 20 or newer (found $(node --version 2>/dev/null))."
@@ -24,7 +24,7 @@ cmd_ui() {
 
 cmd_status() {
   echo "Defaults: reviewer=$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")  auto-push=$(onoff "$AUTO_PUSH")  mode=$PERMISSION_MODE  ntfy=$([ -n "$NTFY_TOPIC" ] && echo on || echo off)"
-  if ! command -v tmux >/dev/null 2>&1; then echo "tmux is missing (brew install tmux)."; return 0; fi
+  if ! command -v tmux >/dev/null 2>&1; then echo "tmux is missing ($(ac_pkg_hint tmux))."; return 0; fi
   local s sd repo eff
   local any=0
   for s in $(list_sessions); do
@@ -49,7 +49,7 @@ cmd_status() {
 }
 
 cmd_send() {
-  need tmux "brew install tmux"
+  need tmux "Install it with: $(ac_pkg_hint tmux)"
   local s
   case "${1:-}" in
     '') die "nothing to send (see: pawl help send)" ;;

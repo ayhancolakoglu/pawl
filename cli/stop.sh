@@ -5,7 +5,7 @@
 STOP_MSG="pawl: a stop was requested. Finish the milestone you are working on now (complete it, check it off in the plan, keep the checks green) and commit it. Do not start the next milestone. Then stop: the run ends automatically once the checks and the review pass."
 
 cmd_stop() {
-  need tmux "brew install tmux"
+  need tmux "Install it with: $(ac_pkg_hint tmux)"
   local s sd wd p pids="" left="" n=0 name="" after=0
   while [ $# -gt 0 ]; do
     case "$1" in

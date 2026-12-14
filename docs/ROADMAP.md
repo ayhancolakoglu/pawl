@@ -107,11 +107,11 @@ unchecked.
 - **Update notice** (added by request): a newer GitHub release is shown in the dashboard and `doctor`,
   checked at most once a day (`UPDATE_CHECK=0` turns it off).
 
-### 5. Linux on par with macOS
+### 5. Linux on par with macOS ✓ done
 
 - Desktop notifications on Linux via `notify-send` (macOS keeps `osascript`), ntfy unchanged.
-- README states the tested platforms (macOS 14+, Ubuntu 22.04/24.04 with tmux 3.x) and what is
-  optional on each; CI already covers both.
+- README states the tested platforms (macOS with Bash 3.2, Ubuntu 24.04 with tmux 3.4) and what is
+  optional on each; CI covers both.
 - `install.sh` adds `~/.local/bin` to PATH for bash as well as zsh.
 
 ### 6. Stable interface and documentation

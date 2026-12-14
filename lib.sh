@@ -20,6 +20,16 @@ AC_VERSION="$(cat "$AC_BIN_DIR/VERSION" 2>/dev/null || echo unknown)"
 # Tools may live in any of these locations (tmux/gh via Homebrew, claude/codex/uv in ~/.local/bin).
 export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin"
 
+# ac_pkg_hint <package>: how to install a package on this machine (Homebrew, apt, dnf, pacman ...)
+ac_pkg_hint() {
+  if [ "$(uname -s 2>/dev/null)" = Darwin ] || command -v brew >/dev/null 2>&1; then echo "brew install $1"
+  elif command -v apt-get >/dev/null 2>&1; then echo "sudo apt install $1"
+  elif command -v dnf >/dev/null 2>&1; then echo "sudo dnf install $1"
+  elif command -v pacman >/dev/null 2>&1; then echo "sudo pacman -S $1"
+  elif command -v zypper >/dev/null 2>&1; then echo "sudo zypper install $1"
+  else echo "install $1 with your package manager"; fi
+}
+
 # Loads config.env and applies overrides from environment variables (AC_REVIEWER, AC_AUTO_PUSH).
 ac_load_config() {
   if [ -f "$AC_HOME/config.env" ]; then

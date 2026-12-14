@@ -62,19 +62,25 @@ if [ ! -f "$AC_HOME/config.env" ]; then
 fi
 chmod 600 "$AC_HOME/config.env"
 if [ "$MAKE_TOPIC" -eq 1 ] && grep -Eq '^NTFY_TOPIC=("")?$' "$AC_HOME/config.env"; then
-  topic="ac-$(openssl rand -hex 12)"
+  # openssl is not on every minimal Linux; /dev/urandom is
+  topic="ac-$(openssl rand -hex 12 2>/dev/null || od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
   sed "s|^NTFY_TOPIC=.*|NTFY_TOPIC=\"$topic\"|" "$AC_HOME/config.env" > "$AC_HOME/config.env.tmp"
   mv "$AC_HOME/config.env.tmp" "$AC_HOME/config.env"
   chmod 600 "$AC_HOME/config.env"
   echo "A random ntfy topic was written to $AC_HOME/config.env (to subscribe: pawl ntfy-topic)."
 fi
 
-# Make sure ~/.local/bin is on PATH for zsh (without changing existing lines)
-if [ -n "${ZSH_VERSION:-}" ] || [ "$(basename "${SHELL:-}")" = "zsh" ]; then
-  if ! grep -qs '\.local/bin' "$HOME/.zshrc" 2>/dev/null; then
-    printf '\n# pawl\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$HOME/.zshrc"
-    echo "Added a PATH line to ~/.zshrc - open a new terminal."
-  fi
+# Make sure ~/.local/bin is on PATH for zsh and bash (without changing existing lines).
+# bash reads ~/.bashrc in a Linux terminal and ~/.bash_profile in a macOS login shell.
+rcfile=""
+case "$(basename "${SHELL:-}")" in
+  zsh) rcfile="$HOME/.zshrc" ;;
+  bash) if [ "$(uname -s)" = Darwin ]; then rcfile="$HOME/.bash_profile"; else rcfile="$HOME/.bashrc"; fi ;;
+esac
+case ":$PATH:" in *":$BIN:"*) rcfile="" ;; esac   # already on PATH: nothing to add
+if [ -n "$rcfile" ] && ! grep -qs '\.local/bin' "$rcfile" 2>/dev/null; then
+  printf '\n# pawl\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$rcfile"
+  echo "Added a PATH line to $rcfile - open a new terminal."
 fi
 echo "Installed pawl. Next: pawl doctor   (then: pawl help)"
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: $BIN is not on your PATH yet - open a new terminal or add it to your shell profile." ;; esac
