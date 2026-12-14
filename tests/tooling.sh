@@ -193,6 +193,7 @@ cat > "$S/run-a/watchdog.log" <<'LOG'
 2026-12-14 09:21:00 Open prompt detected: Run deploy with token=SuperSecret123 now?
 2026-12-14 09:22:00 Open prompt detected: Send Authorization: Bearer abc123 to /home/me/key.txt?
 2026-12-14 09:25:00 Dialog on screen: What's new
+2026-12-14 09:26:00 Open prompt detected: Use password: "two words" and Basic dXNlcjpwYXNz?
 2026-12-14 09:30:00 Access question on screen (not answered automatically): Allow network access?
 2026-12-14 09:40:00 Stop hook aborted (signal, e.g. the 1800s hook timeout): its result was not counted
 2026-12-14 09:50:00 Usage limit reached (resets 5pm)
@@ -211,12 +212,15 @@ printf 'finished\t2026-12-14 11:00:00\tchecks passed\n' > "$S/run-b/run-state"; 
 O="$(bash "$AN" "$S" 2>&1)"
 check "runs: lists the runs, not other folders" bash -c 'grep -q "^run-a " <<<"$1" && grep -q "^old-run " <<<"$1" && ! grep -q not-a-run <<<"$1" && grep -q "Summary of 3 run" <<<"$1"' _ "$O"
 check "runs: end state from run-state, and from watchdog.log for old runs" bash -c 'grep -Eq "^run-a +crashed +FAILED" <<<"$1" && grep -Eq "^old-run +stopped" <<<"$1"' _ "$O"
-check "runs: counts crashes, hook timeouts, limits, dialogs" bash -c 'grep -q "Crashes: *1" <<<"$1" && grep -q "Hook timeouts: *1" <<<"$1" && grep -q "Usage limits: *1" <<<"$1" && grep -q "Dialogs closed: *1" <<<"$1" && grep -q "Access questions: *1" <<<"$1" && grep -q "Unknown dialogs: *3" <<<"$1" && grep -q "Dialogs waiting: *1" <<<"$1"' _ "$O"
-check "runs: groups unknown dialogs and masks secrets and paths in them" bash -c 'grep -Eq "2 Run deploy with token=\*\*\* now" <<<"$1" && grep -q "Authorization: \*\*\* \*\*\* to <path>" <<<"$1" && ! grep -Eq "SuperSecret|abc123|key\.txt" <<<"$1"' _ "$O"
+check "runs: counts crashes, hook timeouts, limits, dialogs" bash -c 'grep -q "Crashes: *1" <<<"$1" && grep -q "Hook timeouts: *1" <<<"$1" && grep -q "Usage limits: *1" <<<"$1" && grep -q "Dialogs closed: *1" <<<"$1" && grep -q "Access questions: *1" <<<"$1" && grep -q "Unknown dialogs: *4" <<<"$1" && grep -q "Dialogs waiting: *1" <<<"$1"' _ "$O"
+check "runs: groups unknown dialogs and masks secrets and paths in them" bash -c 'grep -Eq "2 Run deploy with token=\*\*\* now" <<<"$1" && grep -q "Authorization: \*\*\* \*\*\* to <path>" <<<"$1" && ! grep -Eq "SuperSecret|abc123|key\.txt|two words|dXNlcjpwYXNz" <<<"$1"' _ "$O"
 check "runs: reviewer errors from status lines only" bash -c 'grep -q "Reviewer errors: *3" <<<"$1" && grep -q "codex (ChatGPT): failed (exit 124)" <<<"$1" && grep -q "review: not started" <<<"$1" && grep -q "agy: skipped" <<<"$1"' _ "$O"
 check "runs: never prints reviewer output or secrets from review.log" bash -c '! grep -Eq "PRIVATE-DIFF-LINE|sk-ant" <<<"$1"' _ "$O"
 printf '2026-12-14 08:00:00 Watchdog started for run-b\n2026-12-14 08:01:00 Watchdog started for run-b\n2026-12-14 08:30:00 tmux session ended - watchdog exiting\n2026-12-14 09:00:00 Watchdog started for run-b\n' > "$S/run-b/watchdog.log"
 check "runs: counts a watchdog started while another still ran" bash -c 'grep -q "Overlapping watchdog starts: 1 " <<<"$(bash "$1" "$2")"' _ "$AN" "$S"
+printf '2026-12-14 08:00:00 Watchdog started for run-b\n2026-12-14 08:30:00 Stopped via pawl stop (0 leftover processes ended)\n2026-12-14 09:00:00 Watchdog started for run-b\n' > "$S/run-b/watchdog.log"
+printf '2026-12-14 08:00:00 Watchdog started for run-b\n2026-12-14 08:10:00 Open prompt detected: Stopped via pawl stop or watchdog exiting\n2026-12-14 08:20:00 Watchdog started for run-b\n' > "$S/run-b/watchdog.log"
+check "runs: dialog text that names a stop does not hide an overlap" bash -c 'grep -q "Overlapping watchdog starts: 1 " <<<"$(bash "$1" "$2")"' _ "$AN" "$S"
 printf '2026-12-14 08:00:00 Watchdog started for run-b\n2026-12-14 08:30:00 Stopped via pawl stop (0 leftover processes ended)\n2026-12-14 09:00:00 Watchdog started for run-b\n' > "$S/run-b/watchdog.log"
 check "runs: a start after pawl stop is no overlap" bash -c 'grep -q "Overlapping watchdog starts: 0 " <<<"$(bash "$1" "$2")"' _ "$AN" "$S"
 mkdir -p "$S/run-c"; printf 'working\t2026-12-14 12:00:00\tx\n' > "$S/run-c/run-state"; echo aborted > "$S/run-c/hook-last"

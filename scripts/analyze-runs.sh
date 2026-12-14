@@ -22,7 +22,8 @@ STATE="${1:-${AC_HOME:-$HOME/.pawl}/state}"
 redact() {
   perl -pe 's{(https?://)[^/\s:@]+:[^/\s@]+@}{$1***@}g;
             s{\b(Bearer\s+)\S+}{$1***}gi;
-            s{\b((?:api[_-]?key|token|secret|password|passwd|auth)[\w-]*\s*[=:]\s*)\S+}{$1***}gi;
+            s{\b(Basic\s+)[A-Za-z0-9+/]{4,}={0,2}}{$1***}gi;
+            s{\b((?:api[_-]?key|token|secret|password|passwd|auth)[\w-]*["\x27]?\s*[=:]\s*)(?:"[^"]*"|\x27[^\x27]*\x27|\S+)}{$1***}gi;
             s{\b(sk|ghp|gho|ghs|github_pat|xox[bpas]|glpat|AKIA)[-_A-Za-z0-9]{8,}}{***}g;
             s{\b[A-Za-z0-9+/_-]{32,}={0,2}}{***}g;
             s{(?:~|\.{1,2})?(?:/[^\s/]+)+/?}{<path>}g;
@@ -66,7 +67,7 @@ for d in "$STATE"/*/; do
   cont=$(count "${TS}Continuation prompt sent" "$w")
   finished=$(count "${TS}Looks finished" "$w")
   # a watchdog that starts while the previous one has not logged its exit: two watch the same run
-  dupwd=$(awk '/ Watchdog started for /{ if (up) n++; up=1 } / watchdog exiting$/ || / Stopped via /{ up=0 } END{ print n+0 }' "$w" 2>/dev/null || echo 0)
+  dupwd=$(awk '/^[0-9-]+ [0-9:]+ Watchdog started for /{ if (up) n++; up=1 } /^[0-9-]+ [0-9:]+ [^:]* watchdog exiting$/ || /^[0-9-]+ [0-9:]+ Stopped via /{ up=0 } END{ print n+0 }' "$w" 2>/dev/null || echo 0)
   grep -E "${TS}Open prompt detected: " "$w" 2>/dev/null \
     | sed -E "s/${TS}Open prompt detected: //" | redact >> "$TMPD/unknown"
   # review.log also holds the reviewers' own stderr: only its status lines are read
