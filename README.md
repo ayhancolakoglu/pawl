@@ -50,7 +50,7 @@ Your global `~/.claude/settings.json` is **not** modified: the hook is loaded on
 - [Claude Code](https://code.claude.com) 2.1.139 or newer (for `/goal`), logged in with a subscription. `pawl doctor` checks the version and `start` refuses an older one.
 - `tmux` (macOS: `brew install tmux`, Ubuntu/Debian: `sudo apt install tmux`)
 
-**Tested platforms.** macOS with its system Bash 3.2 (real runs, and CI on `macos-latest`) and Ubuntu 24.04 with tmux 3.4 (CI on `ubuntu-latest`, and development). Other Linux distributions with Bash 4+, tmux 3.x and GNU coreutils should work but are not tested.
+**Tested platforms.** macOS with its system Bash 3.2 (real runs, and CI on `macos-latest`) and Ubuntu 24.04 with tmux 3.4 (CI on `ubuntu-latest`, and development). Other Linux distributions with Bash 4+, tmux 3.x and GNU coreutils should work but are not tested. **Windows** is not supported natively; inside WSL2 (for example with Ubuntu) pawl runs as on Linux. That is not tested, and desktop notifications there depend on your WSL setup, so use ntfy.
 
 | | macOS | Linux |
 |---|---|---|
