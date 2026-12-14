@@ -114,6 +114,11 @@ becomes the one commit on `main`**. So the title is what counts: CI checks it wi
 (`PR title` workflow). Commits inside a pull request should follow the format too (the commit-msg
 hook checks them), but they don't reach `main`.
 
+No AI tool attribution in commit messages, pull request titles, descriptions or comments: no
+`Co-Authored-By: Claude …`, `Claude-Session:` or claude.ai links, no "Generated with Claude Code". The
+same script rejects these lines, and the repository's `.claude/settings.json` turns Claude Code's own
+attribution off.
+
 ## Releases
 
 Versions follow [SemVer](https://semver.org); the version lives only in `VERSION`.

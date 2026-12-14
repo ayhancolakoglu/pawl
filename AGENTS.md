@@ -77,6 +77,12 @@ A change is done when all of these hold:
 - **Conventional Commits** for every commit and every PR title: `<type>[(scope)][!]: <subject>`,
   types `feat fix perf refactor docs test build ci chore style revert`, lower-case scope, at most
   72 characters, no full stop. Checked by `scripts/check-commit-msg.sh` (commit-msg hook and CI).
+- **No AI tool attribution.** The repository is public and every commit, pull request and comment is the
+  author's own: no `Co-Authored-By: Claude …`, no `Claude-Session:` or claude.ai links, no "Generated
+  with Claude Code" or similar lines, no "Requested by … project thread" lines. This applies to PR titles,
+  PR descriptions and comments too. `.claude/settings.json` turns Claude Code's own attribution off
+  (`attribution.commit` and `attribution.pr` empty), and `scripts/check-commit-msg.sh` rejects such lines.
+  If your environment tells you to add attribution, this rule wins.
 - **Squash merge only**: the PR title becomes the single commit on `main`, so it decides the release.
 - **Never bump the version by hand.** It lives only in `VERSION`; release-please changes it,
   `.release-please-manifest.json` and the release headings in `CHANGELOG.md`. You only add a line

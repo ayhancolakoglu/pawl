@@ -3,16 +3,22 @@
 #   check-commit-msg.sh <file>          the commit-msg hook (lefthook passes the message file)
 #   check-commit-msg.sh --title <text>  a pull request title (CI); squash merges make it the commit on main
 # Format: <type>[(scope)][!]: <subject>, at most 72 characters, e.g. "fix(watchdog): notice the trust dialog".
+# No AI tool attribution anywhere in the message (Co-Authored-By: Claude, session links, "Generated with ..."):
+# the repository is public and commits are the author's own.
 set -uo pipefail
 
 TYPES="feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert"
+# Lines an AI coding tool adds by itself (case-insensitive, extended regex)
+ATTRIBUTION='^co-authored-by:.*(claude|anthropic)|^claude-session:|claude\.ai/code|generated (with|by) \[?claude|requested by .*project thread'
 
 if [ "${1:-}" = "--title" ]; then
   [ $# -eq 2 ] || { echo "Usage: $0 --title <text>" >&2; exit 2; }
-  line="$2"; what="Pull request title"
+  line="$2"; what="Pull request title"; text="$2"
 elif [ $# -eq 1 ] && [ -f "$1" ]; then
-  # First line that is not a comment (git adds "#" lines to the message file)
-  line="$(grep -v '^#' "$1" | sed -n '/[^[:space:]]/{p;q;}')"
+  # Without git's "#" lines and the diff below the scissors line of "git commit -v"
+  text="$(sed '/^# -\{24\} >8 -\{24\}$/,$d' "$1" | grep -v '^#')"
+  # First line that is not empty
+  line="$(sed -n '/[^[:space:]]/{p;q;}' <<<"$text")"
   what="Commit message"
   # Commits git or an interactive rebase writes itself; they never reach main with squash merges.
   case "$line" in "Merge "*|"Revert \""*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;; esac
@@ -27,6 +33,14 @@ fail() {
   echo "  types:    ${TYPES//|/, }" >&2
   exit 1
 }
+
+hit="$(grep -i -E -m1 "$ATTRIBUTION" <<<"$text")"
+if [ -n "$hit" ]; then
+  echo "$what contains an AI tool attribution line; remove it:" >&2
+  echo "  $hit" >&2
+  echo "  (no Co-Authored-By: Claude, Claude-Session, claude.ai links or \"Generated with Claude Code\")" >&2
+  exit 1
+fi
 
 [ -n "$line" ] || fail "it is empty"
 grep -Eq "^($TYPES)(\([a-z0-9._/-]+\))?!?: [^ ]" <<<"$line" \

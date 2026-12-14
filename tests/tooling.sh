@@ -29,6 +29,13 @@ check "message file: skips git's # comments" msgfile '# Please enter the commit 
 refute "message file: rejects a bad subject" msgfile 'update things\n'
 check "message file: lets git's merge commits through" msgfile "Merge branch 'main'\n"
 check "message file: lets fixup! commits through" msgfile 'fixup! fix: x\n'
+refute "message file: rejects Co-Authored-By: Claude" msgfile 'fix: x\n\nbody\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n'
+refute "message file: rejects a Claude-Session link" msgfile 'fix: x\n\nClaude-Session: https://claude.ai/code/session_01ABC\n'
+refute "message file: rejects \"Generated with Claude Code\"" msgfile 'docs: x\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n'
+refute "title: rejects a claude.ai link" title "fix: see https://claude.ai/code/session_01ABC"
+check "message file: keeps other co-authors" msgfile 'fix: x\n\nCo-Authored-By: Jane Doe <jane@example.com>\n'
+check "message file: ignores the diff of git commit -v" msgfile 'fix: x\n# ------------------------ >8 ------------------------\n+Co-Authored-By: Claude <noreply@anthropic.com>\n'
+check "names the attribution line on failure" bash -c 'printf "fix: x\n\nClaude-Session: y\n" > "$2"; bash "$1" "$2" 2>&1 | grep -q "attribution"' _ "$ROOT/scripts/check-commit-msg.sh" "$TMP/msg2"
 check "explains the format on failure" bash -c 'bash "$1" --title "bad" 2>&1 | grep -q "expected: <type>"' _ "$ROOT/scripts/check-commit-msg.sh"
 
 echo "[2] CHANGELOG helpers"
