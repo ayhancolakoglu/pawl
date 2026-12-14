@@ -38,8 +38,13 @@ reviews:
         Flag anything that loosens this.
     - path: "{pawl,auto-claude}"
       instructions: |
-        Dispatcher only: loads lib.sh and cli/*.sh, then a case calls cmd_<name>. Same Bash 3.2
-        and ShellCheck rules as the *.sh files.
+        Same Bash 3.2, macOS/Linux and ShellCheck rules as the *.sh files.
+    - path: "pawl"
+      instructions: |
+        Dispatcher only: loads lib.sh and cli/*.sh, then a case calls cmd_<name>.
+    - path: "auto-claude"
+      instructions: |
+        Old name, a thin wrapper that only forwards to pawl. Keep it that way.
     - path: "cli/*.sh"
       instructions: |
         Functions only, no top-level code; a command is cmd_<name> plus a line in the case at the
