@@ -7,6 +7,15 @@ things agents tend to get wrong.
 pawl is a Bash toolkit that runs Claude Code in tmux with a check hook, a watchdog and optional second
 reviewers, plus a prebuilt Ink dashboard. Code, comments, messages and docs are in English.
 
+## Why
+
+pawl is heading for 1.0.0, which is a promise to people who are not the author
+([docs/ROADMAP.md](docs/ROADMAP.md)): safe by default (a run cannot weaken its own checks, anything that
+leaves the machine is filtered), unattended for real (a run keeps working or says once, precisely, why
+it stopped), easy to install and remove on macOS and Linux, a stable interface
+([docs/interface.md](docs/interface.md)), and documented and tested well enough for others to use and
+contribute. When a rule below gets in your way, it protects one of these.
+
 ## Layout
 
 - `pawl`: dispatcher only. Loads `lib.sh` and `cli/*.sh`, then a `case` calls `cmd_<name>`.
@@ -45,6 +54,23 @@ shellcheck -S warning -s bash pawl auto-claude *.sh cli/*.sh scripts/*.sh tests/
 
 Add a smoke test for what you change (`tests/tooling.sh` for `scripts/`). New slash commands get a
 test via `pawl ui <run> --exec "/cmd"`. lefthook (`lefthook.yml`) runs the same checks as git hooks.
+In Claude Code, `.claude/settings.json` runs them for you as a Stop hook (`scripts/agent-check.sh`):
+you cannot finish while they fail. Fix the cause; never skip a hook (`LEFTHOOK=0`, `--no-verify`) or
+loosen a check to get through.
+
+## Definition of done
+
+A change is done when all of these hold:
+
+- The checks above pass locally, and a test covers the new or changed behaviour (it fails without
+  your change).
+- User-visible changes have a line under `## Unreleased` in `CHANGELOG.md`, and `pawl help`, the README
+  or the page in `docs/` say the same thing as the code. A roadmap item you finished is marked done in
+  `docs/ROADMAP.md`.
+- One topic per pull request, small enough to review in about ten minutes (as a guide: under ~300
+  changed lines outside `tui/dist`). Split refactors, renames and features into separate pull requests.
+- The pull request description says how you tested it and what you could not test (for example a real
+  Claude Code screen, a real reviewer, Linux or macOS).
 
 ## Commits, pull requests, releases
 
