@@ -6,7 +6,7 @@ STOP_MSG="pawl: a stop was requested. Finish the milestone you are working on no
 
 cmd_stop() {
   need tmux "Install it with: $(ac_pkg_hint tmux)"
-  local s sd wd p pids="" left="" n=0 name="" after=0
+  local s sd p pids="" left="" n=0 name="" after=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --after-milestone) after=1 ;;
@@ -32,11 +32,7 @@ cmd_stop() {
     return 0
   fi
   # Watchdog first (and its sleep), so it does not report the session end itself
-  if watchdog_pid_alive "$sd"; then
-    wd="$(cat "$sd/watchdog.pid")"
-    pkill -TERM -P "$wd" 2>/dev/null || true
-    kill "$wd" 2>/dev/null || true
-  fi
+  stop_watchdog "$sd"
   if ! tmux has-session -t "=$s" 2>/dev/null; then echo "Session $s was not running."; return 0; fi
   # Remember every process of the session (Claude, caffeinate, and a running Stop hook with verify.sh,
   # agy/codex or a push) before killing it: hook processes can outlive the tmux session otherwise.

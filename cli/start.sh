@@ -58,6 +58,8 @@ cmd_start() {
   sd="$AC_STATE_ROOT/$s"
   if tmux has-session -t "=$s" 2>/dev/null; then die "session $s is already running. Use 'pawl attach $s' or 'pawl stop $s'."; fi
   if tmux has-session -t "=ac-$n" 2>/dev/null; then die "session ac-$n (from before the rename) is still running. Use 'pawl attach ac-$n' or 'pawl stop ac-$n'."; fi
+  # The tmux session is gone, but its watchdog may still be in its sleep: end it before a new one starts
+  stop_watchdog "$sd"
   # Two runs in one working tree would edit and commit over each other
   local other
   if other="$(ac_run_for_repo "$repo")"; then

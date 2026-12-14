@@ -28,6 +28,27 @@ notify() { bash "$AC_BIN_DIR/notify.sh" "$1" "$2" || true; }
 wlog() { printf '%s %s\n' "$(ac_now)" "$*" >> "$SDIR/watchdog.log"; }
 state() { ac_set_run_state "$SDIR" "$@"; }
 NAME="$(basename "${REPO:-$SESS}")"
+
+# One watchdog per run: a lock folder with the owner's pid. A lock whose owner is gone is taken over.
+LOCK="$SDIR/watchdog.lock"
+lock_owner_alive() {
+  local p; p="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if [ -z "$p" ]; then sleep 1; p="$(cat "$LOCK/pid" 2>/dev/null || true)"; fi   # just being created
+  [ -n "$p" ] && [ "$p" != "$$" ] && kill -0 "$p" 2>/dev/null && grep -qF "watchdog.sh $SESS " < <(ps -p "$p" -o command= 2>/dev/null)
+}
+if ! mkdir "$LOCK" 2>/dev/null; then
+  if lock_owner_alive; then
+    wlog "Another watchdog (pid $(cat "$LOCK/pid" 2>/dev/null)) already watches this run - exiting"
+    exit 0
+  fi
+  rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || { wlog "Could not take the watchdog lock - exiting"; exit 0; }
+fi
+echo $$ > "$LOCK/pid"
+# Two watchdogs taking over the same stale lock at once: the one whose pid is no longer there leaves
+sleep 1
+if [ "$(cat "$LOCK/pid" 2>/dev/null)" != "$$" ]; then wlog "Another watchdog took the lock - exiting"; exit 0; fi
+trap '[ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$LOCK"' EXIT
+trap 'wlog "Watchdog stopped (signal) - watchdog exiting"; exit 0' TERM INT
 wlog "Watchdog started for $SESS (interval ${WATCHDOG_INTERVAL}s, stall ${STALL_MINUTES} min, auto-dismiss $(onoff_ "${AUTO_DISMISS:-1}"))"
 state working
 

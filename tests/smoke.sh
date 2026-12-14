@@ -884,6 +884,32 @@ if command -v tmux >/dev/null 2>&1; then
   OUT="$(PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19B" --goal x --name one19 </dev/null 2>&1)"
   check "a name used before for another repo: its old state is kept aside and you are told" bash -c 'grep -q "was used before for" <<<"$1" && grep -q "old note" "$2"/pawl-one19.before-*/notes/assumptions.md && [ ! -f "$2/pawl-one19/notes/assumptions.md" ]' _ "$OUT" "$AC_HOME/state"
   bash "$ROOT/pawl" stop one19 >/dev/null 2>&1
+  # A quick restart after the tmux session ended (crash, closed window) must not leave the old
+  # watchdog running next to the new one: both would watch and notify for the same run.
+  wdcount() { ps -axo command= | grep -c "[w]atchdog.sh pawl-wd19 " || true; }
+  PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19B" --goal x --name wd19 </dev/null >/dev/null 2>&1
+  sleep 1; tmux kill-session -t =pawl-wd19 2>/dev/null
+  PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19B" --goal x --name wd19 </dev/null >/dev/null 2>&1
+  sleep 2
+  check "restart: one watchdog per run, the old one is stopped" [ "$(wdcount)" = 1 ]
+  check "restart: the watchdog log shows no overlapping watchdogs" \
+    awk '/ Watchdog started for /{ if (up) n++; up=1 } / watchdog exiting$/{ up=0 } END{ exit n > 0 }' "$AC_HOME/state/pawl-wd19/watchdog.log"
+  WDLOCK="$AC_HOME/state/pawl-wd19"
+  NOTIFY_DRYRUN=1 WATCHDOG_INTERVAL=1 bash "$ROOT/watchdog.sh" pawl-wd19 "$WDLOCK" "$R19B" >/dev/null 2>&1 &
+  sleep 2
+  check "lock: a second watchdog for the same run exits at once" bash -c '[ "$(ps -axo command= | grep -c "[w]atchdog.sh pawl-wd19 ")" = 1 ] && grep -q "already watches this run" "$1/watchdog.log"' _ "$WDLOCK"
+  # A stale lock whose pid now belongs to another run's watchdog does not keep this run unwatched
+  bash "$ROOT/pawl" stop wd19 >/dev/null 2>&1
+  PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$R19B" --goal x --name wd19 </dev/null >/dev/null 2>&1; sleep 2
+  otherwd="$(cat "$AC_HOME/state/pawl-wd19/watchdog.pid")"
+  mkdir -p "$AC_HOME/state/pawl-wd19b/watchdog.lock"; echo "$otherwd" > "$AC_HOME/state/pawl-wd19b/watchdog.lock/pid"
+  tmux new-session -d -s pawl-wd19b "sleep 20"
+  NOTIFY_DRYRUN=1 WATCHDOG_INTERVAL=1 bash "$ROOT/watchdog.sh" pawl-wd19b "$AC_HOME/state/pawl-wd19b" >/dev/null 2>&1 &
+  sleep 3
+  check "lock: a stale lock held by another run's watchdog is taken over" bash -c '[ "$(ps -axo command= | grep -c "[w]atchdog.sh pawl-wd19b ")" = 1 ] && ! grep -q "already watches" "$1/watchdog.log"' _ "$AC_HOME/state/pawl-wd19b"
+  tmux kill-session -t =pawl-wd19b 2>/dev/null
+  bash "$ROOT/pawl" stop wd19 >/dev/null 2>&1
+  check "stop: no watchdog is left" [ "$(wdcount)" = 0 ]
   unset NOTIFY_DRYRUN
 fi
 mkdir -p "$AC_HOME/state/pawl-old19/notes"; echo x > "$AC_HOME/state/pawl-old19/watchdog.log"
