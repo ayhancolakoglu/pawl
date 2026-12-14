@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Linux on par with macOS** (roadmap block 5): desktop notifications through `notify-send` (messages
+  that need you stay on screen), install hints for the system's package manager instead of Homebrew only,
+  `install.sh` puts `~/.local/bin` on PATH for bash as well as zsh and makes the ntfy topic without
+  `openssl` if needed. The README lists the tested platforms and what each needs.
+
 ## [0.5.0](https://github.com/ayhancolakoglu/pawl/compare/v0.4.0...v0.5.0) (2026-12-14)
 
 ### Highlights

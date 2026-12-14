@@ -1,6 +1,6 @@
 #!/bin/bash
 # notify.sh "<title>" "<message>"
-# macOS notification (osascript) + optional ntfy push. Short status messages only - never code or private data!
+# Desktop notification (osascript on macOS, notify-send on Linux) + optional ntfy push. Short status messages only - never code or private data!
 # NOTIFY_DRYRUN=1 only prints what would happen (without revealing the ntfy topic).
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -18,11 +18,18 @@ if [ "${NOTIFY_DRYRUN:-0}" = "1" ]; then
   exit 0
 fi
 
-# 1) macOS notification; the text is passed as an argument (no quoting issues)
+# 1) Desktop notification: osascript on macOS, notify-send (libnotify) on Linux. The text is passed as an
+#    argument, never through a shell or AppleScript string (no quoting issues).
 if command -v osascript >/dev/null 2>&1; then
   osascript -e 'on run argv' \
             -e 'display notification (item 1 of argv) with title (item 2 of argv)' \
             -e 'end run' -- "$MSG" "$TITLE" >/dev/null 2>&1 || true
+elif command -v notify-send >/dev/null 2>&1; then
+  # A run started over SSH has no desktop session; notify-send then fails quietly and ntfy still works.
+  # --app-name groups them; "critical" for messages that need you, so they stay on screen.
+  urgency=normal
+  case "$TITLE" in *"needs you"*|*crashed*|*"approval needed"*) urgency=critical ;; esac
+  notify-send --app-name=pawl --urgency="$urgency" -- "$TITLE" "$MSG" >/dev/null 2>&1 || true
 fi
 
 # 2) ntfy push, only if a topic is set. Title is ASCII only (HTTP header).

@@ -31,7 +31,7 @@ Let [Claude Code](https://code.claude.com) keep working on your Mac (or Linux ma
 | `stop-hook.sh` + `verify.sh` | Before Claude is allowed to finish, checks run (lint, types, tests, forbidden-file check). If they fail, Claude gets the error back and keeps working. |
 | `review.sh` | Optional: `agy` and/or `codex` review the diff as an independent, read-only second opinion. |
 | `watchdog.sh` | Watches the session: sends a continuation prompt after "Automatic continue stopped", and reports stalls, unanswered prompts and the end of the session. |
-| `notify.sh` | macOS notification + optional push to your phone via [ntfy](https://ntfy.sh) (short status messages only). |
+| `notify.sh` | Desktop notification (macOS, or Linux via `notify-send`) + optional push to your phone via [ntfy](https://ntfy.sh) (short status messages only). |
 
 Your global `~/.claude/settings.json` is **not** modified: the hook is loaded only for pawl runs via `claude --settings ~/.pawl/hook-settings.json`.
 
@@ -46,9 +46,18 @@ Your global `~/.claude/settings.json` is **not** modified: the hook is loaded on
 
 ## Requirements
 
-- macOS (tested) or Linux, `bash` ≥ 3.2, `git`, `perl` (included with macOS), `shasum` or `sha1sum`. On Linux, `systemd-inhibit` keeps the machine awake if available; without it the run still starts.
+- macOS or Linux, `bash` ≥ 3.2, `git`, `perl` (included with macOS and most Linux systems), `shasum` or `sha1sum`.
 - [Claude Code](https://code.claude.com) 2.1.139 or newer (for `/goal`), logged in with a subscription. `pawl doctor` checks the version and `start` refuses an older one.
-- `tmux` (`brew install tmux`)
+- `tmux` (macOS: `brew install tmux`, Ubuntu/Debian: `sudo apt install tmux`)
+
+**Tested platforms.** macOS with its system Bash 3.2 (real runs, and CI on `macos-latest`) and Ubuntu 24.04 with tmux 3.4 (CI on `ubuntu-latest`, and development). Other Linux distributions with Bash 4+, tmux 3.x and GNU coreutils should work but are not tested.
+
+| | macOS | Linux |
+|---|---|---|
+| Keep the machine awake during a run | `caffeinate` (built in) | `systemd-inhibit`, if logind is reachable; otherwise the run starts anyway and the machine may sleep |
+| Desktop notifications | `osascript` (built in) | `notify-send` (`sudo apt install libnotify-bin`); needs a desktop session, so over SSH only ntfy reaches you |
+| Push to your phone | ntfy | ntfy |
+| PATH for `~/.local/bin` | `install.sh` adds it to `~/.zshrc` (zsh) or `~/.bash_profile` (bash) | `install.sh` adds it to `~/.bashrc` (bash) or `~/.zshrc` (zsh) |
 - Optional: Node.js ≥ 20 for the dashboard (`pawl ui`), `gh` (push/CI), `uv` / `npm` / `cargo` for automatic check detection, `agy` (Antigravity/Gemini), `codex` (`npm install -g @openai/codex`, or add `--prefix ~/.local` to install without sudo)
 
 ## Installation
@@ -276,7 +285,7 @@ File `~/.pawl/config.env` (template: [`config.env.example`](config.env.example),
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NTFY_TOPIC` | random | ntfy topic; empty = macOS notifications only |
+| `NTFY_TOPIC` | random | ntfy topic; empty = desktop notifications only |
 | `REVIEWER` | `none` | `none`, `agy`, `codex`, `both`, or an ordered list such as `codex,agy` |
 | `AUTO_PUSH` | `0` | `1` = `git push` + `gh run watch` after a passing check |
 | `WATCHDOG_INTERVAL` | 120 | Seconds between watchdog checks |
@@ -422,7 +431,7 @@ verify.sh            checks (+ optional push/CI)
 stop-hook.sh         Claude Stop hook (JSON block on failure)
 review.sh            second reviewers (agy/codex/both)
 watchdog.sh          tmux monitoring
-notify.sh            macOS notification + ntfy
+notify.sh            desktop notification (osascript / notify-send) + ntfy
 install.sh           symlinks + initial configuration
 tui/                 dashboard (pawl ui): src/ in TypeScript + Ink, dist/ prebuilt bundle
                      (Dashboard.tsx + ui/ the dashboard, SessionPicker.tsx run list, prompt.tsx command line,
