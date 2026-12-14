@@ -593,10 +593,10 @@ ac_limit_epoch() {
       $e = POSIX::mktime(0, $m, $h, $dd, $md, $l[5] + 1, 0, 0, -1) if $e < $now - 3600;
       print $e; exit;
     }
-    my $e = POSIX::mktime(0, $m, $h, $l[3], $l[4], $l[5], 0, 0, -1);
-    $e += 86400 while $e < $now - 3600;                  # more than an hour ago: tomorrow
-    $e -= 86400 while $e > $now + 82800;
-    print $e;
+    for my $d (-1 .. 1) {                               # today, or tomorrow if more than an hour ago
+      my $e = POSIX::mktime(0, $m, $h, $l[3] + $d, $l[4], $l[5], 0, 0, -1);   # (calendar days: DST-safe)
+      if ($e >= $now - 3600 && $e <= $now + 82800) { print $e; exit; }
+    }
   ' "$1" "$2" 2>/dev/null
 }
 

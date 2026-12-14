@@ -10,6 +10,8 @@
 - **Usage limit no longer ends in a silent wait**: Claude Code does not go on by itself after the
   reset, so the watchdog now sends a continuation prompt a few minutes after the reset time (after an
   hour if none is shown) and raises the usual stall alarm if the run still does not move.
+  The reset time stays right across a daylight saving change, no prompt is sent while a stop after the
+  milestone is pending, and the stall alarm counts from the prompt.
 - **One watchdog per run**: starting a run again soon after its tmux session ended (a crash, a closed
   window) left the old watchdog running next to the new one, so notifications such as "Looks finished"
   came twice. `pawl start` now ends the old watchdog first, and a lock keeps a second one from running.

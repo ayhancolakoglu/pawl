@@ -22,7 +22,7 @@ last_hash=""; same_since="$(date +%s)"; stall_sent=0; q_sent=0; last_cont=0; lim
 # Usage limit: Claude Code does not go on by itself after the reset. The watchdog checks at the reset
 # time + LIMIT_BUFFER (or after LIMIT_FALLBACK when no reset time is on screen) and sends a continuation
 # prompt if the limit is still on screen; after that the normal stall alarm applies.
-LIMIT_BUFFER="$(ac_int "${AC_LIMIT_BUFFER:-}" 120)"; LIMIT_FALLBACK="$(ac_int "${AC_LIMIT_FALLBACK:-}" 3600)"
+LIMIT_BUFFER=$((10#$(ac_int "${AC_LIMIT_BUFFER:-}" 120))); LIMIT_FALLBACK=$((10#$(ac_int "${AC_LIMIT_FALLBACK:-}" 3600)))
 limit_check_at=0; limit_resumed=0; limit_hash=""
 notify() { bash "$AC_BIN_DIR/notify.sh" "$1" "$2" || true; }
 wlog() { printf '%s %s\n' "$(ac_now)" "$*" >> "$SDIR/watchdog.log"; }
@@ -114,9 +114,12 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
       # The screen changed since the limit, the text is still in view: Claude went on (or you did)
       limit_resumed=1; stall_sent=0
       wlog "Usage limit should be over: Claude is working again"
+    elif [ "$limit_resumed" -eq 0 ] && [ "$now" -ge "$limit_check_at" ] && [ -f "$SDIR/stop-requested" ]; then
+      limit_resumed=1; stall_sent=0
+      wlog "Usage limit should be over: no continuation prompt, a stop after this milestone is pending"
     elif [ "$limit_resumed" -eq 0 ] && [ "$now" -ge "$limit_check_at" ]; then
       # Still the same limit screen after the reset: Claude did not go on by itself
-      limit_resumed=1; stall_sent=0; same_since="$now"; last_cont="$now"
+      limit_resumed=1; stall_sent=0; same_since="$now"; idle=0; last_cont="$now"
       tmux send-keys -t "=$SESS:" -l "$CONTINUE_PROMPT"
       sleep 1
       tmux send-keys -t "=$SESS:" Enter
