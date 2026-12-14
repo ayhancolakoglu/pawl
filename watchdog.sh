@@ -16,20 +16,39 @@ REPO="${3:-}"
 mkdir -p "$SDIR"
 CONTINUE_PROMPT="${CONTINUE_PROMPT:-Please continue working on the task (see /goal) and follow the project rules.}"
 COOLDOWN=600
+onoff_() { if [ "${1:-0}" = "1" ]; then echo on; else echo off; fi; }
 
-last_hash=""; same_since="$(date +%s)"; stall_sent=0; q_sent=0; last_cont=0
+last_hash=""; same_since="$(date +%s)"; stall_sent=0; q_sent=0; last_cont=0; limit_sent=""; crash_sent=0
 notify() { bash "$AC_BIN_DIR/notify.sh" "$1" "$2" || true; }
 wlog() { printf '%s %s\n' "$(ac_now)" "$*" >> "$SDIR/watchdog.log"; }
-wlog "Watchdog started for $SESS (interval ${WATCHDOG_INTERVAL}s, stall ${STALL_MINUTES} min)"
+state() { ac_set_run_state "$SDIR" "$@"; }
+NAME="$(basename "${REPO:-$SESS}")"
+wlog "Watchdog started for $SESS (interval ${WATCHDOG_INTERVAL}s, stall ${STALL_MINUTES} min, auto-dismiss $(onoff_ "${AUTO_DISMISS:-1}"))"
+state working
+
+# The question in a dialog: the first line of the last screen lines that looks like one
+question_of() { printf '%s\n' "$1" | tail -n 15 | grep -Ei '\?|Do you|Allow|permission|trust' | head -n 1 | sed 's/^[^A-Za-z]*//' | cut -c1-140; }
 
 while tmux has-session -t "=$SESS" 2>/dev/null; do
   pane="$(tmux capture-pane -p -S -80 -t "=$SESS:" 2>/dev/null || true)"
+  tail15="$(printf '%s\n' "$pane" | tail -n 15)"
   now="$(date +%s)"
   hash="$(printf '%s' "$pane" | ac_sha | cut -d' ' -f1)"
   if [ "$hash" != "$last_hash" ]; then
     last_hash="$hash"; same_since="$now"; stall_sent=0; q_sent=0
+    state working
   fi
   idle=$((now - same_since))
+
+  # 0) Claude exited (launch.sh records the exit code; the window stays 30 s)
+  if [ -f "$SDIR/claude-exit" ] && [ "$crash_sent" -eq 0 ]; then
+    crash_sent=1; rc="$(cat "$SDIR/claude-exit")"
+    if [ "$rc" = "0" ]; then state ended "claude exited"; wlog "Claude exited (exit 0)"
+    else
+      state crashed "claude exited with code $rc"; wlog "Claude crashed (exit $rc)"
+      notify "pawl: crashed ($NAME)" "Claude Code exited with code $rc. The run has stopped. Start it again with: pawl start"
+    fi
+  fi
 
   # 1) Automatic continuation stopped -> send a continuation prompt
   #    (not after "pawl stop --after-milestone": then Claude should stop after this milestone)
@@ -44,27 +63,65 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
     fi
   fi
 
-  # 2) Open prompt (screen unchanged for >= 2 intervals)
-  if [ "$q_sent" -eq 0 ] && [ "$idle" -ge $((WATCHDOG_INTERVAL * 2)) ] \
-     && printf '%s' "$pane" | tail -n 15 | grep -Eiq 'Do you want to|Do you trust|one you trust|\(y/n\)|\[Y/n\]|Enter to confirm|Esc to cancel'; then
-    q_sent=1
-    wlog "Open prompt detected"
-    notify "pawl: $SESS" "Claude is probably waiting for input/approval. Please take a look: pawl attach"
+  # 2) Usage limit: say right away when it resets (once per reset time)
+  if printf '%s' "$tail15" | grep -Eiq "$AC_LIMIT_RE"; then
+    reset="$(printf '%s' "$tail15" | ac_limit_reset)"
+    state limit "${reset:-reset time not shown}"
+    if [ "$limit_sent" != "${reset:-?}" ]; then
+      limit_sent="${reset:-?}"; stall_sent=1
+      wlog "Usage limit reached (${reset:-reset time not shown})"
+      notify "pawl: usage limit ($NAME)" "Claude's usage limit is reached${reset:+ ($reset)}. The run waits and goes on after the reset; nothing to do."
+    fi
+  # 3) Dialogs: access questions are never answered, harmless ones are closed (AUTO_DISMISS=1)
+  elif printf '%s' "$tail15" | grep -Eq "$AC_DIALOG_ACCESS_RE"; then
+    q="$(question_of "$pane")"
+    state waiting "${q:-a permission question}"
+    if [ "$q_sent" -eq 0 ]; then
+      q_sent=1
+      wlog "Access question on screen (not answered automatically): ${q:-?}"
+      # notify-hook.sh may have told you a moment ago; do not repeat that within 5 minutes
+      if [ -z "$(find "$SDIR/asked-notified" -mmin -5 2>/dev/null)" ]; then
+        notify "pawl: needs you ($NAME)" "${q:-Claude Code asks for a permission}. Answer it in the dashboard: pawl ui $SESS"
+      fi
+    fi
+  # (only once the screen stood still for a whole round, so Esc never interrupts Claude at work)
+  elif [ "$idle" -ge "$WATCHDOG_INTERVAL" ] && printf '%s' "$tail15" | grep -Eq "$AC_DIALOG_HARMLESS_RE" \
+       && printf '%s' "$tail15" | grep -Eiq "$AC_DIALOG_ANY_RE"; then
+    q="$(printf '%s\n' "$tail15" | grep -Eo "$AC_DIALOG_HARMLESS_RE" | head -n 1)"
+    if [ "${AUTO_DISMISS:-1}" = "1" ]; then
+      tmux send-keys -t "=$SESS:" Escape
+      wlog "Dialog closed automatically (Esc): $q"
+      if ! grep -Fxq "$q" "$SDIR/dismissed" 2>/dev/null; then
+        echo "$q" >> "$SDIR/dismissed"
+        notify "pawl: $NAME" "Closed a dialog in Claude Code that blocked the run: $q (AUTO_DISMISS=0 turns this off)."
+      fi
+      last_hash=""
+    elif [ "$q_sent" -eq 0 ]; then
+      q_sent=1; state waiting "$q"
+      wlog "Dialog on screen: $q"
+      notify "pawl: needs you ($NAME)" "A dialog in Claude Code blocks the run: $q. Close it in the dashboard: pawl ui $SESS"
+    fi
+  # 4) Any other question on screen that does not go away
+  elif [ "$q_sent" -eq 0 ] && [ "$idle" -ge "$WATCHDOG_INTERVAL" ] && printf '%s' "$tail15" | grep -Eiq "$AC_DIALOG_ANY_RE"; then
+    q_sent=1; q="$(question_of "$pane")"
+    state waiting "${q:-input}"
+    wlog "Open prompt detected: ${q:-?}"
+    notify "pawl: needs you ($NAME)" "Claude is waiting for input${q:+: $q}. Answer it in the dashboard: pawl ui $SESS"
   fi
 
-  # 3) Long inactivity
+  # 5) Long inactivity
   if [ "$stall_sent" -eq 0 ] && [ "$idle" -ge $((STALL_MINUTES * 60)) ]; then
     stall_sent=1
-    if printf '%s' "$pane" | grep -Eiq 'limit.*reset|resets? (at|in)|usage limit'; then
-      msg="Usage limit reached - waiting for reset (no change for $((idle / 60)) min)."
-    elif [ -n "$REPO" ] && [ -f "$SDIR/last-ok-fp" ] && [ "$(ac_fingerprint "$REPO")" = "$(cat "$SDIR/last-ok-fp")" ]; then
+    if [ -n "$REPO" ] && [ -f "$SDIR/last-ok-fp" ] && [ "$(ac_fingerprint "$REPO")" = "$(cat "$SDIR/last-ok-fp")" ]; then
       fp="$(cat "$SDIR/last-ok-fp")"; rnote=""
       if [ "$fp" = "$(cat "$SDIR/last-review-fp" 2>/dev/null || true)" ]; then
         rnote=" Review: $(cat "$SDIR/last-review-result" 2>/dev/null || echo unknown)."
       fi
       msg="Looks finished: checks passed and no change for $((idle / 60)) min.$rnote Stop it with: pawl stop $SESS"
+      state finished "checks passed, idle $((idle / 60)) min"
     else
       msg="No screen change for $((idle / 60)) min. Is Claude stuck?"
+      state idle "no change for $((idle / 60)) min"
     fi
     wlog "$msg"
     notify "pawl: $SESS" "$msg"
@@ -72,5 +129,9 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
   sleep "$WATCHDOG_INTERVAL"
 done
 wlog "tmux session ended - watchdog exiting"
-notify "pawl: $SESS" "Session ended."
+case "$(cut -f1 "$SDIR/run-state" 2>/dev/null)" in
+  stopped) ;;
+  crashed) ;;
+  *) state ended "tmux session ended"; notify "pawl: $SESS" "Session ended." ;;
+esac
 exit 0

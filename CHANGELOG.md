@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **No silent hangs** (roadmap block 3):
+  - **Permissions asked before the run.** `init`, and `start` in a terminal for a repo without saved
+    answers, ask four questions (packages, network, commands always allowed, off-limit paths). The
+    answers live in `~/.pawl/repos/<folder>.env` and become Claude Code allow/deny rules in the run's own
+    settings file. Always denied: force push, `sudo`, edits to pawl's settings and run state.
+    `pawl permissions [repo] [--show]`.
+  - **Notification hook**: when Claude Code asks for a permission or shows a question, you are told right
+    away ("pawl: needs you").
+  - **Dialogs**: harmless popups are closed with Esc and notified once (`AUTO_DISMISS=1`, default);
+    access questions are never answered and notified right away; the usage limit is notified with its
+    reset time.
+  - **Run states** in `status` and the dashboard: working, waiting for you, usage limit, looks finished,
+    stopped, crashed (Claude Code exited with an error, notified), ended.
 - **Fix: runs exited at start with newer Claude Code.** Claude Code now asks whether to trust a folder
   added with `--add-dir` and exits when the answer is "No" or missing. `start` no longer passes
   `--add-dir`; Claude may write to `state/<session>/notes/` through an `Edit(...)` allow rule in the

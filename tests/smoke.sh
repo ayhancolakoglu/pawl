@@ -17,7 +17,7 @@ bad() { FAILN=$((FAILN+1)); echo "  FAIL $1"; }
 check() { local d="$1"; shift; if "$@"; then ok "$d"; else bad "$d"; fi; }
 
 echo "[1] Syntax"
-for s in pawl auto-claude lib.sh notify.sh verify.sh stop-hook.sh review.sh watchdog.sh install.sh tests/smoke.sh; do
+for s in pawl auto-claude lib.sh notify.sh notify-hook.sh verify.sh stop-hook.sh review.sh watchdog.sh install.sh tests/smoke.sh; do
   check "bash -n $s" bash -n "$ROOT/$s"
 done
 
@@ -404,6 +404,7 @@ if command -v tmux >/dev/null 2>&1; then
   echo x > "$S12/a.txt"; git -C "$S12" add a.txt; git -C "$S12" commit -qm x
   printf '#!/bin/bash\ncat > "%s/claude-input.txt"\n' "$TMP" > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
   ( cd "$S12" && PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start --goal "selftest" --reviewer both --name selftest12 >/dev/null 2>&1 )
+  check "start writes the run's permission rules and the Notification hook" bash -c 'grep -q "Bash(git push --force \*)" "$1/hook-settings.json" && grep -q "notify-hook.sh" "$1/hook-settings.json" && grep -q "permission_prompt" "$1/hook-settings.json"' _ "$AC_HOME/state/pawl-selftest12"
   check "start writes the run's hook settings with HOOK_TIMEOUT" bash -c 'grep -q "\"timeout\" : 1800" "$1/hook-settings.json" && grep -q stop-hook.sh "$1/hook-settings.json" && grep -qx 1800 "$1/hook-timeout" && grep -q "AC_STATE_DIR/hook-settings.json" "$1/launch.sh"' _ "$AC_HOME/state/pawl-selftest12"
   check "start freezes ~/.pawl/repos/<folder>.env for the run" [ -f "$AC_HOME/state/pawl-selftest12/repos-env.start" ]
   check "start without a repo argument uses the current folder" [ "$(cat "$AC_HOME/state/pawl-selftest12/repo" 2>/dev/null)" = "$(cd "$S12" && pwd -P)" ]
@@ -754,6 +755,46 @@ echo 'VERIFY_CMD="sleep 3"' > "$AC_HOME/state/$H16/repo-env.start"; echo "y" >> 
 ( printf '%s' "$IN16" | NOTIFY_DRYRUN=1 AC_SESSION="$H16" AC_REPO="$C16" bash "$ROOT/stop-hook.sh" >/dev/null 2>&1 ) &
 sleep 1; pkill -TERM -f "stop-hook.sh" 2>/dev/null; wait
 check "hook: a stop ended by a signal records 'aborted'" grep -q '^aborted' "$AC_HOME/state/$H16/hook-last"
+
+echo "[18] permissions before the run, dialogs, usage limit, run states"
+P18="$TMP/perm18"; mkdir -p "$P18"; git -C "$P18" init -q
+OUT="$(bash -c '. "$1"; ac_load_config; ac_load_permissions "$2"; ac_permission_rules "$2" "$3" "$3/a" "$3/d"; cat "$3/a"; echo ---; cat "$3/d"' _ "$ROOT/lib.sh" "$P18" "$TMP")"
+check "permissions: always deny force push, sudo and edits of pawl's own state" bash -c 'grep -qx "Bash(git push --force \*)" <<<"$1" && grep -qx "Bash(sudo \*)" <<<"$1" && grep -q "Edit(/$2/state/\*/\*)" <<<"$1"' _ "$OUT" "$AC_HOME"
+check "permissions: defaults allow packages and network" bash -c '! grep -q "npm install" <<<"$1" && ! grep -qx WebFetch <<<"$1"' _ "$OUT"
+mkdir -p "$AC_HOME/repos"; printf 'PERMIT_INSTALL="0"\nPERMIT_NETWORK="0"\nPERMIT_COMMANDS="make, docker compose"\nDENY_PATHS="data/private/, secrets.txt"\nPERMS_ASKED="2026-12-14"\n' > "$AC_HOME/repos/perm18.env"
+OUT="$(bash -c '. "$1"; ac_load_config; ac_load_permissions "$2"; ac_permission_rules "$2" "$3" "$3/a" "$3/d"; cat "$3/a"; echo ---; cat "$3/d"' _ "$ROOT/lib.sh" "$P18" "$TMP")"
+check "permissions: no packages -> install commands denied" grep -qx 'Bash(npm install \*)' <<<"$OUT"
+check "permissions: no network -> WebFetch, WebSearch, curl denied" bash -c 'grep -qx WebFetch <<<"$1" && grep -qx WebSearch <<<"$1" && grep -qx "Bash(curl \*)" <<<"$1"' _ "$OUT"
+check "permissions: extra commands become allow rules" bash -c 'grep -qx "Bash(make \*)" <<<"$1" && grep -qx "Bash(docker compose \*)" <<<"$1"' _ "$OUT"
+check "permissions: off-limits paths become absolute Read/Edit deny rules" bash -c 'grep -qx "Read(/$2/data/private/\*\*)" <<<"$1" && grep -qx "Edit(/$2/secrets.txt)" <<<"$1"' _ "$OUT" "$P18"
+OUT="$(bash "$ROOT/pawl" permissions "$P18" --show 2>&1)"
+check "pawl permissions --show prints the answers and the rules" bash -c 'grep -q "packages no, network no" <<<"$1" && grep -q "allow  Bash(make \*)" <<<"$1"' _ "$OUT"
+check "pawl permissions without a terminal does not hang" bash -c '! bash "$1" permissions "$2" </dev/null >/dev/null 2>&1' _ "$ROOT/pawl" "$P18"
+rm -f "$AC_HOME/repos/perm18.env"
+OUT="$(bash -c '. "$1"; printf "%s\n" "Claude usage limit reached." "Your limit resets at 5pm (Europe/Berlin)." | ac_limit_reset' _ "$ROOT/lib.sh")"
+check "usage limit: the reset time is read from the screen" grep -q 'resets at 5pm (Europe/Berlin)' <<<"$OUT"
+N18="pawl-nh18"; mkdir -p "$AC_HOME/state/$N18"
+printf '{"message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"}' | NOTIFY_DRYRUN=1 AC_SESSION="$N18" bash "$ROOT/notify-hook.sh"
+check "notification hook: a permission prompt is logged and you are told once" bash -c 'grep -q "Claude Code asks (permission_prompt): Claude needs your permission" "$1/watchdog.log" && [ -s "$1/asked-notified" ] && grep -q "^waiting" "$1/run-state"' _ "$AC_HOME/state/$N18"
+if command -v tmux >/dev/null 2>&1; then
+  wd18() { # <session> <screen text>: runs the watchdog for a few rounds against a fake screen
+    local s="$1" d="$AC_HOME/state/$1"; mkdir -p "$d"
+    tmux kill-session -t "=$s" 2>/dev/null; tmux new-session -d -s "$s" -x 120 -y 30 "printf '%s' '$2'; cat"
+    NOTIFY_DRYRUN=1 WATCHDOG_INTERVAL=1 bash "$ROOT/watchdog.sh" "$s" "$d" >/dev/null 2>&1 &
+    sleep 5; tmux kill-session -t "=$s" 2>/dev/null; wait 2>/dev/null
+  }
+  wd18 pawl-wd18a $'Recommended plugin: install the TypeScript language server?\n  Esc to close\n'
+  check "dialogs: a harmless dialog is closed with Esc and logged" grep -q 'Dialog closed automatically (Esc)' "$AC_HOME/state/pawl-wd18a/watchdog.log"
+  wd18 pawl-wd18b $'Bash command: rm -rf build\nDo you want to proceed?\n 1. Yes\n 2. No\n Esc to cancel\n'
+  check "dialogs: a permission question is never answered, you are told" bash -c 'grep -q "Access question on screen (not answered automatically): Do you want to proceed" "$1/watchdog.log" && ! grep -q "closed automatically" "$1/watchdog.log"' _ "$AC_HOME/state/pawl-wd18b"
+  wd18 pawl-wd18c $'Claude usage limit reached. Your limit resets at 5pm (Europe/Berlin).\n'
+  check "usage limit: logged with the reset time" grep -q 'Usage limit reached (resets at 5pm' "$AC_HOME/state/pawl-wd18c/watchdog.log"
+  mkdir -p "$AC_HOME/state/pawl-wd18d"; echo 1 > "$AC_HOME/state/pawl-wd18d/claude-exit"
+  wd18 pawl-wd18d $'claude exited (exit 1). This window closes in 30 s.\n'
+  check "run state: claude exiting with an error is 'crashed'" grep -q '^crashed' "$AC_HOME/state/pawl-wd18d/run-state"
+  wd18 pawl-wd18e $'Working on step 2...\n'
+  check "run state: a session that ends on its own is 'ended'" grep -q '^ended' "$AC_HOME/state/pawl-wd18e/run-state"
+fi
 
 echo
 echo "Result: $PASS ok, $FAILN failed"

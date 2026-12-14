@@ -27,8 +27,8 @@ CHANGELOG. A real run on macOS with agy and codex works end to end.
 
 - [x] A real review run with agy and codex on the Mac: done (December 2026). Checks, two review rounds
       and a fix went through; agy `-p` gives a clean verdict without a terminal.
-- [ ] Popups in Claude (e.g. plugin recommendations) block a run, the watchdog does not close them:
-      block 3.
+- [x] Popups in Claude (e.g. plugin recommendations) block a run, the watchdog does not close them:
+      block 3 (`AUTO_DISMISS`, access questions notified right away, dialogs answerable in the dashboard).
 - [x] Claude can change the repo settings and the project's tests and so weaken the checks: block 1
       (protected files, frozen `~/.pawl/repos/<folder>.env`).
 - [x] The hook limit of 30 minutes can be too short for checks + two reviewers + CI: block 2
@@ -74,7 +74,7 @@ unchecked.
 - The hook writes a "started/finished" marker so an interrupted hook shows up as "aborted" in the
   dashboard and the notification, never as green.
 
-### 3. No silent hangs (dialogs, permissions and stalls)
+### 3. No silent hangs (dialogs, permissions and stalls) ✓ done
 
 - **Permissions asked before the run, not during it.** Before the autonomous part starts (in the `init`
   interview, and at `start` in a terminal for a repo without saved answers), pawl asks a few
