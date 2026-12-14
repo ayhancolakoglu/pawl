@@ -8,7 +8,9 @@ Issues and pull requests are welcome.
 - **Bash 3.2.** macOS ships Bash 3.2, so the scripts must run with it: no associative arrays, no
   `${var,,}`, no `mapfile`/`readarray`, no `&>>`, and empty arrays need `${a[@]+"${a[@]}"}` under `set -u`.
 - **macOS and Linux.** Use what both have (`perl` instead of `timeout`, `shasum` with a `sha1sum`
-  fallback, `stat -f` / `stat -c`). `tests/smoke.sh` runs on both in CI.
+  fallback, `stat -f` / `stat -c`). `tests/smoke.sh` runs on both in CI. On macOS only when the pull
+  request touches code, tests, the dashboard or workflows (`scripts/ci-changes.sh` decides); docs-only and
+  release pull requests skip it there, and a new push cancels the run of the previous one.
 - **English** in code, comments, messages and docs.
 - **Never weaken the checks from inside a run.** Claude must not be able to change how its own work is
   checked (frozen `.pawl.env`, write access outside the repo only for `notes/`, through an allow rule in the run's settings). Keep it that way.

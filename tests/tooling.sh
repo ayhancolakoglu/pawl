@@ -75,6 +75,14 @@ if command -v node >/dev/null 2>&1; then
 fi
 check "no other file carries the version" bash -c '! grep -nE "\"version\": \"[0-9]|AC_VERSION=\"[0-9]|VERSION = .[0-9]" "$1/lib.sh" "$1/tui/package.json" "$1/tui/src/main.tsx"' _ "$ROOT"
 
+echo "[ci] which changes run the macOS smoke tests"
+CC="$ROOT/scripts/ci-changes.sh"
+check "docs-only change skips them" bash -c '[ "$(bash "$1" --files README.md docs/ROADMAP.md)" = false ]' _ "$CC"
+check "release PR (VERSION, CHANGELOG, manifest) skips them" bash -c '[ "$(bash "$1" --files VERSION CHANGELOG.md .release-please-manifest.json)" = false ]' _ "$CC"
+check "a script change runs them" bash -c '[ "$(bash "$1" --files README.md lib.sh)" = true ]' _ "$CC"
+check "cli/, tests/, tui/ and workflow changes run them" bash -c 'for f in cli/start.sh tests/smoke.sh tui/src/state.ts .github/workflows/ci.yml pawl; do [ "$(bash "$1" --files "$f")" = true ] || exit 1; done' _ "$CC"
+check "a push (main) always runs them" bash -c '[ "$(EVENT=push GITHUB_OUTPUT= bash "$1" | tail -n 1)" = code=true ]' _ "$CC"
+
 echo
 echo "Result: $PASS ok, $FAILN failed"
 [ "$FAILN" -eq 0 ]
