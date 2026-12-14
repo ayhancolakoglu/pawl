@@ -31,7 +31,8 @@ CHANGELOG. A real run on macOS with agy and codex works end to end.
       block 3.
 - [x] Claude can change the repo settings and the project's tests and so weaken the checks: block 1
       (protected files, frozen `~/.pawl/repos/<folder>.env`).
-- [ ] The hook limit of 30 minutes can be too short for checks + two reviewers + CI: block 2.
+- [x] The hook limit of 30 minutes can be too short for checks + two reviewers + CI: block 2
+      (`HOOK_TIMEOUT`, `CI_TIMEOUT`, parallel reviewers, budget warnings, "aborted" marker).
 - [x] A "Known limitations" section in the README that names these points until they are fixed:
       added together with this roadmap.
 
@@ -58,7 +59,7 @@ Further gaps found in a fresh review are part of the blocks below.
 - **Re-check the trust boundary in the README** (Security section): what Claude can write, what the
   hook reads, what leaves the machine.
 
-### 2. Time budget of the Stop hook
+### 2. Time budget of the Stop hook ✓ done
 
 The hook has a fixed 1800 s timeout, but one stop can take verify + up to two reviewers at 600 s each +
 `gh run watch` with no limit. If Claude Code kills the hook, the result is lost and the run continues

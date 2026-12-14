@@ -118,36 +118,56 @@ eval_result() { # <name> <exit> <text>
   esac
 }
 
+# Each reviewer runs in the background in its own empty temp folder, so several reviewers cost
+# REVIEW_TIMEOUT once, not once per reviewer. The time limit is cut down to what the Stop hook has left.
+# Results are written to $TD/<name>.{kind,rc,res} and evaluated afterwards in the configured order.
+TD="$(mktemp -d)"
+trap 'rm -rf "$TD"' EXIT
+RT="$(ac_budget "$REVIEW_TIMEOUT")"
+
 run_agy() {
-  if ! command -v agy >/dev/null 2>&1; then skipped "agy" "agy not installed"; return; fi
-  local wd res rc
-  wd="$(mktemp -d)"
-  res="$(cd "$wd" && ac_run_timeout "$REVIEW_TIMEOUT" agy --mode plan -p "$PROMPT" 2>>"$LOGF")"; rc=$?
+  if ! command -v agy >/dev/null 2>&1; then printf 'agy not installed' > "$TD/agy.skip"; return; fi
+  local wd; wd="$(mktemp -d)"
+  ( cd "$wd" && ac_run_timeout "$RT" agy --mode plan -p "$PROMPT" 2>>"$LOGF" ) > "$TD/agy.res"
+  echo $? > "$TD/agy.rc"
   rm -rf "$wd"
-  eval_result "agy (Gemini)" "$rc" "$res"
 }
 
 run_codex() {
-  if ! command -v codex >/dev/null 2>&1; then skipped "codex" "codex not installed (npm install -g --prefix ~/.local @openai/codex)"; return; fi
-  if ! codex login status >/dev/null 2>&1; then skipped "codex" "not logged in (run 'codex login' once)"; return; fi
-  local wd res rc
-  wd="$(mktemp -d)"
+  if ! command -v codex >/dev/null 2>&1; then printf 'codex not installed (npm install -g --prefix ~/.local @openai/codex)' > "$TD/codex.skip"; return; fi
+  if ! codex login status >/dev/null 2>&1; then printf "not logged in (run 'codex login' once)" > "$TD/codex.skip"; return; fi
+  local wd; wd="$(mktemp -d)"
   # approval_policy=never: a read-only review never asks for approval; without it codex logs on every run
   # that approval requests will be rejected.
-  printf '%s' "$PROMPT" | ac_run_timeout "$REVIEW_TIMEOUT" codex exec -c approval_policy=never --sandbox read-only --skip-git-repo-check --ephemeral \
+  printf '%s' "$PROMPT" | ac_run_timeout "$RT" codex exec -c approval_policy=never --sandbox read-only --skip-git-repo-check --ephemeral \
       -C "$wd" -o "$wd/out.txt" - >>"$LOGF" 2>&1
-  rc=$?
-  res="$(cat "$wd/out.txt" 2>/dev/null || true)"
+  echo $? > "$TD/codex.rc"
+  cat "$wd/out.txt" > "$TD/codex.res" 2>/dev/null || : > "$TD/codex.res"
   rm -rf "$wd"
-  eval_result "codex (ChatGPT)" "$rc" "$res"
 }
 
-for rv in $REVIEWERS; do
-  case "$rv" in
-    agy) run_agy ;;
-    codex) run_codex ;;
-  esac
-done
+label_of() { case "$1" in agy) echo "agy (Gemini)" ;; codex) echo "codex (ChatGPT)" ;; *) echo "$1" ;; esac; }
+
+if [ "$RT" -lt 30 ] && [ "$RT" -lt "$(ac_int "$REVIEW_TIMEOUT" 600)" ]; then
+  for rv in $REVIEWERS; do append "## $(label_of "$rv")"; append "Reviewer failed (exit 124) - no time left in the Stop hook"; done
+  note "review: not started, only ${RT}s left in the Stop hook"
+  FAILED=1
+else
+  note "review: $(printf '%s' "$REVIEWERS" | paste -sd, -) in parallel, up to ${RT}s"
+  for rv in $REVIEWERS; do
+    case "$rv" in
+      agy) run_agy & ;;
+      codex) run_codex & ;;
+    esac
+  done
+  wait
+  for rv in $REVIEWERS; do
+    if [ -f "$TD/$rv.skip" ]; then skipped "$rv" "$(cat "$TD/$rv.skip")"; continue; fi
+    rc="$(ac_int "$(cat "$TD/$rv.rc" 2>/dev/null)" 1)"
+    [ "$rc" -eq 142 ] && note "$rv: timed out after ${RT}s"
+    eval_result "$(label_of "$rv")" "$rc" "$(cat "$TD/$rv.res" 2>/dev/null)"
+  done
+fi
 
 [ "$ISSUES" -eq 1 ] && exit 2
 if [ "$FAILED" -eq 1 ] || [ "$VERDICTS" -eq 0 ]; then

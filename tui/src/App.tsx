@@ -103,7 +103,7 @@ function verifyBadge(status: Status): [Tone, string] {
 		case 'running':
 			return ['busy', 'running…'];
 		case 'aborted':
-			return ['warn', `incomplete ${hhmm(v.at)}`];
+			return ['warn', `${v.failedSteps === 'hook timeout' ? 'aborted (hook timeout), not counted' : 'incomplete'} ${hhmm(v.at)}`];
 		default:
 			return ['off', 'not run yet'];
 	}
@@ -150,7 +150,7 @@ function ReviewField({ status, meta }: { status: Status; meta: SessionMeta }) {
 
 function pushBadge(status: Status): [Tone, string] {
 	const p = status.push;
-	const ci = p.ci === 'ok' ? ', CI ✓' : p.ci === 'failed' ? ', CI ✗' : '';
+	const ci = p.ci === 'ok' ? ', CI ✓' : p.ci === 'failed' ? ', CI ✗' : p.ci === 'pending' ? ', CI still running (not confirmed)' : '';
 	switch (p.state) {
 		case 'off':
 			return ['off', 'off'];
@@ -159,7 +159,7 @@ function pushBadge(status: Status): [Tone, string] {
 		case 'running':
 			return ['busy', 'push/CI running…'];
 		case 'pushed':
-			return [p.ci === 'failed' ? 'bad' : 'ok', `pushed${ci} ${hhmm(p.at)}`];
+			return [p.ci === 'failed' ? 'bad' : p.ci === 'pending' ? 'warn' : 'ok', `pushed${ci} ${hhmm(p.at)}`];
 		case 'nothing':
 			return ['ok', `up to date${ci}`];
 		case 'skipped':

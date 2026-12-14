@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Time budget of the Stop hook** (roadmap block 2): `HOOK_TIMEOUT` (default 1800 s) is written into
+  each run's own hook settings at start. Several reviewers run in parallel, so `REVIEW_TIMEOUT` counts
+  once. `CI_TIMEOUT` (default 900 s) bounds the wait for CI; a run still going is "pushed, CI not
+  confirmed", never a pass. Reviewers and CI never wait past the time the hook has left. `start` and
+  `doctor` warn when one stop can exceed `HOOK_TIMEOUT`. A stop killed by the timeout is reported as
+  "check aborted" (notification, `status`, dashboard) and never counted as passed.
 - **Protected files** (roadmap block 1): every check compares tests and check configs with the start of
   the run. A deleted test, a new skip/only marker, a changed check config (lint, type, test, coverage,
   CI workflows), changed check scripts/sections in `package.json`, `pyproject.toml`, `setup.cfg` or

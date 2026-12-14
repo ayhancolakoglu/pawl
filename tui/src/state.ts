@@ -255,7 +255,7 @@ export function parseReviewMd(text: string, reviewer: string, exists: boolean, a
 export type PushState = 'off' | 'none' | 'running' | 'pushed' | 'nothing' | 'skipped' | 'failed';
 export interface PushStatus {
 	state: PushState;
-	ci?: 'ok' | 'failed' | 'none';
+	ci?: 'ok' | 'failed' | 'none' | 'pending';
 	at?: Date;
 	note?: string;
 }
@@ -263,7 +263,15 @@ export interface PushStatus {
 export function parsePushLog(text: string, autoPush: boolean, at?: Date, now = Date.now()): PushStatus {
 	if (!autoPush) return { state: 'off' };
 	if (!text.trim()) return { state: 'none' };
-	const ci = /^OK {2}ci$/m.test(text) ? 'ok' : /^FAIL ci/m.test(text) ? 'failed' : /no CI run found/.test(text) ? 'none' : undefined;
+	const ci = /^OK {2}ci$/m.test(text)
+		? 'ok'
+		: /^FAIL ci/m.test(text)
+			? 'failed'
+			: /^NOTE ci: still running/m.test(text)
+				? 'pending'
+				: /no CI run found/.test(text)
+					? 'none'
+					: undefined;
 	const result = [...text.matchAll(/^RESULT: (PASSED|FAILED)/gm)].pop()?.[1];
 	if (!result) {
 		const recent = at ? now - at.getTime() < RUNNING_WINDOW_MS : false;
@@ -317,6 +325,16 @@ export interface Status {
 	stopRequested: boolean; // pawl stop --after-milestone is pending
 }
 
+// The Stop hook writes hook-last ("finished ..." or "aborted ..."); an abort newer than the last check log
+// means that check's result was lost (hook timeout) and must not show as passed.
+export function withHookAbort(v: VerifyStatus, hookLast: string): VerifyStatus {
+	const text = readText(hookLast);
+	const at = mtime(hookLast);
+	if (!text.startsWith('aborted') || !at) return v;
+	if (v.at && v.at.getTime() > at.getTime() + 1000) return v;
+	return { state: 'aborted', at, failedSteps: 'hook timeout' };
+}
+
 export function readStatus(meta: SessionMeta, alive: boolean): Status {
 	const sd = meta.stateDir;
 	const verifyLog = join(sd, 'last-verify.log');
@@ -325,7 +343,7 @@ export function readStatus(meta: SessionMeta, alive: boolean): Status {
 	const wdLines = readText(join(sd, 'watchdog.log'), 16 * 1024).trimEnd().split('\n');
 	return {
 		alive,
-		verify: parseVerifyLog(readText(verifyLog), mtime(verifyLog)),
+		verify: withHookAbort(parseVerifyLog(readText(verifyLog), mtime(verifyLog)), join(sd, 'hook-last')),
 		review: parseReviewMd(readText(reviewMd), meta.reviewer, existsSync(reviewMd), mtime(reviewMd)),
 		push: parsePushLog(readText(pushLog), meta.autoPush, mtime(pushLog)),
 		git: gitStatus(meta.repo, meta.baseSha),

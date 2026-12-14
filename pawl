@@ -216,11 +216,16 @@ cmd_start() {
   rm -f "$sd"/hook-blocks "$sd"/review-blocks "$sd"/last-ok-fp "$sd"/last-review-fp "$sd"/last-review-result \
         "$sd"/last-push-fp "$sd"/last-notified-fp "$sd"/watchdog.pid \
         "$sd"/stop-requested "$sd"/stop-commit-blocks "$sd"/stop-notified "$sd"/last-review-reviewer "$sd"/settings.env \
-        "$sd"/protected.txt "$sd"/protected-blocked "$sd"/protected-allowed "$sd"/protected-notified
+        "$sd"/protected.txt "$sd"/protected-blocked "$sd"/protected-allowed "$sd"/protected-notified \
+        "$sd"/hook-running "$sd"/hook-last
   printf '%s\n' "$repo" > "$sd/repo"
   # Run-level settings from the command line; "pawl set" / the dashboard change them during the run
   if [ -n "${AC_REVIEWER:-}" ]; then ac_set_env_value "$sd/settings.env" REVIEWER "$AC_REVIEWER"; fi
   if [ -n "${AC_AUTO_PUSH:-}" ]; then ac_set_env_value "$sd/settings.env" AUTO_PUSH "$AC_AUTO_PUSH"; fi
+  # The Stop hook of this run, with its own timeout (HOOK_TIMEOUT at start; the hook reads hook-timeout)
+  local ht; ht="$(ac_int "$HOOK_TIMEOUT" 1800)"
+  echo "$ht" > "$sd/hook-timeout"
+  ac_hook_settings_json "$HERE/stop-hook.sh" "$ht" > "$sd/hook-settings.json"
   # Session base: checks and reviews cover everything since this commit ("root" = no commits yet)
   git -C "$repo" rev-parse --verify -q HEAD > "$sd/base-sha" 2>/dev/null || echo root > "$sd/base-sha"
 
@@ -264,7 +269,7 @@ elif command -v systemd-inhibit >/dev/null 2>&1 && systemd-inhibit --what=idle:s
 else
   echo "Note: neither caffeinate nor systemd-inhibit available - the machine may go to sleep during the run."
 fi
-"${KEEP_AWAKE[@]}" claude --settings "$AC_HOME/hook-settings.json" --permission-mode "$PERM" \
+"${KEEP_AWAKE[@]}" claude --settings "$AC_STATE_DIR/hook-settings.json" --permission-mode "$PERM" \
   --add-dir "$AC_NOTES_DIR" \
   --append-system-prompt "$(cat "$AC_STATE_DIR/rules.md")" \
   "$(cat "$AC_STATE_DIR/prompt.txt")"
@@ -291,6 +296,7 @@ EOF
   echo "  Reviewer:  $(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")   Auto-push: $(push_state "$AUTO_PUSH" "$repo")   Mode: $PERMISSION_MODE"
   echo "  Watch:     pawl ui $s      (or: pawl attach $s, detach: Ctrl+B, then D)"
   echo "  Stop:      pawl stop $s"
+  ac_budget_warning "$sd" | sed 's/^/  /'
 }
 
 # push_state <AUTO_PUSH> <repo>: "on", "off", or "on, but ..." when verify.sh would not push anything
@@ -435,6 +441,8 @@ cmd_status() {
     if watchdog_pid_alive "$sd"; then echo "    Watchdog: running"; else echo "    Watchdog: OFF"; fi
     if [ -f "$sd/last-verify.log" ]; then echo "    Last check: $(grep -E '^RESULT' "$sd/last-verify.log" | tail -n 1) ($(date -r "$sd/last-verify.log" '+%Y-%m-%d %H:%M'))"; else echo "    Last check: none yet"; fi
     echo "    Hook blocks: $(cat "$sd/hook-blocks" 2>/dev/null || echo 0)/$MAX_HOOK_BLOCKS"
+    if [ -f "$sd/hook-running" ]; then echo "    Stop hook: running since $(cat "$sd/hook-running")"
+    elif grep -q '^aborted' "$sd/hook-last" 2>/dev/null; then echo "    Stop hook: last one ABORTED ($(cut -d' ' -f2- "$sd/hook-last")), not counted"; fi
     [ -s "$sd/protected-blocked" ] && echo "    Waiting for you: $(grep -c . "$sd/protected-blocked") protected change(s), see: pawl allow-protected $s"
     [ -f "$sd/stop-requested" ] && echo "    Stop after milestone: requested $(cat "$sd/stop-requested")"
     [ -f "$sd/notes/assumptions.md" ] && echo "    Assumptions log: $sd/notes/assumptions.md"
@@ -533,7 +541,7 @@ cmd_config() {
   local f
   echo "Global defaults: $AC_HOME/config.env$([ -f "$AC_HOME/config.env" ] || echo ' (missing, run install.sh)')"
   echo "  reviewer=$(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")  auto-push=$(onoff "$AUTO_PUSH")  mode=$PERMISSION_MODE  ntfy=$([ -n "$NTFY_TOPIC" ] && echo on || echo off)"
-  echo "  watchdog every ${WATCHDOG_INTERVAL}s, stall after ${STALL_MINUTES} min, max ${MAX_HOOK_BLOCKS} check / ${MAX_REVIEW_BLOCKS} review blocks, reviewer timeout ${REVIEW_TIMEOUT}s"
+  echo "  watchdog every ${WATCHDOG_INTERVAL}s, stall after ${STALL_MINUTES} min, max ${MAX_HOOK_BLOCKS} check / ${MAX_REVIEW_BLOCKS} review blocks, reviewer timeout ${REVIEW_TIMEOUT}s, CI wait ${CI_TIMEOUT}s, Stop hook ${HOOK_TIMEOUT}s"
   echo "Per-repo defaults: $AC_HOME/repos/<folder>.env (and <repo>/.pawl.env)"
   for f in "$AC_HOME"/repos/*.env; do
     [ -f "$f" ] || continue
@@ -644,6 +652,11 @@ cmd_doctor() {
     if gh auth status >/dev/null 2>&1; then echo "OK       gh logged in"; else echo "missing  gh login (only needed for AUTO_PUSH/CI)"; fi
   fi
   [ -f "$AC_HOME/hook-settings.json" ] && echo "OK       hook-settings.json" || echo "missing  hook-settings.json (run install.sh)"
+  local est w
+  est="$(ac_hook_estimate "$AC_STATE_ROOT/none")"
+  w="$(ac_budget_warning "$AC_STATE_ROOT/none")"
+  if [ -n "$w" ]; then echo "warning  $w"
+  else echo "OK       Stop hook budget: about ${est%% *}s of HOOK_TIMEOUT=$(ac_int "$HOOK_TIMEOUT" 1800)s per stop (defaults)"; fi
 }
 
 # ---------------------------------------------------------------------------

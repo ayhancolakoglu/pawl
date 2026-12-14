@@ -33,6 +33,8 @@ ac_load_config() {
   MAX_HOOK_BLOCKS="${MAX_HOOK_BLOCKS:-5}"
   MAX_REVIEW_BLOCKS="${MAX_REVIEW_BLOCKS:-2}"
   REVIEW_TIMEOUT="${REVIEW_TIMEOUT:-600}"
+  HOOK_TIMEOUT="${HOOK_TIMEOUT:-1800}"
+  CI_TIMEOUT="${CI_TIMEOUT:-900}"
   PERMISSION_MODE="${PERMISSION_MODE:-auto}"
   VERIFY_CMD="${VERIFY_CMD:-}"
   ALLOW_REGEX="${ALLOW_REGEX:-}"
@@ -175,7 +177,7 @@ ac_load_repo_env() {
   fi
   for file in "$inrepo" "$outside"; do
     ac_read_env_file "$file" VERIFY_CMD ALLOW_REGEX FORBIDDEN_REGEX REVIEWER AUTO_PUSH MAX_HOOK_BLOCKS MAX_REVIEW_BLOCKS \
-      PROTECTED_REGEX PROTECTED_MODE
+      PROTECTED_REGEX PROTECTED_MODE HOOK_TIMEOUT CI_TIMEOUT REVIEW_TIMEOUT
   done
   ac_apply_env_overrides
   ac_apply_session_settings "$session"
@@ -353,4 +355,55 @@ ac_protected_pending() {
     if [ -f "$2" ] && grep -Fxq "$k" "$2"; then continue; fi
     printf '%s\n' "$line"
   done < "$1"
+}
+
+# ---------------------------------------------------------------------------------------------------
+# Time budget of the Stop hook. Claude Code kills a hook after its timeout (HOOK_TIMEOUT, written into
+# the run's hook-settings.json at start). The hook sets AC_HOOK_DEADLINE (epoch seconds, with a margin);
+# verify.sh and review.sh never wait past it, so a slow reviewer or CI run ends as "not confirmed"
+# instead of the whole hook being killed with its result lost.
+# ---------------------------------------------------------------------------------------------------
+ac_int() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
+
+# ac_time_left: seconds until AC_HOOK_DEADLINE (a large number when no deadline is set)
+ac_time_left() {
+  local d; d="$(ac_int "${AC_HOOK_DEADLINE:-}" 0)"
+  if [ "$d" -eq 0 ]; then echo 999999; return; fi
+  local left=$((d - $(date +%s)))
+  [ "$left" -lt 0 ] && left=0
+  echo "$left"
+}
+
+# ac_budget <wanted-seconds>: the wanted time limit, cut down to the time the hook has left
+ac_budget() {
+  local want left; want="$(ac_int "$1" 600)"; left="$(ac_time_left)"
+  if [ "$left" -lt "$want" ]; then echo "$left"; else echo "$want"; fi
+}
+
+# ac_hook_estimate <state-dir>: prints "<total> <verify> <review> <ci>" in seconds for one stop:
+# the last check's duration (or 300 s), REVIEW_TIMEOUT once (reviewers run in parallel) and
+# 60 s for the push + CI_TIMEOUT when AUTO_PUSH is on.
+ac_hook_estimate() {
+  local v r=0 c=0
+  v="$(ac_int "$(cat "$1/last-verify-seconds" 2>/dev/null)" 300)"
+  if [ -n "$(ac_reviewer_list "$REVIEWER" 2>/dev/null)" ]; then r="$(ac_int "$REVIEW_TIMEOUT" 600)"; fi
+  if [ "$AUTO_PUSH" = "1" ]; then c=$(( 60 + $(ac_int "$CI_TIMEOUT" 900) )); fi
+  echo "$((v + r + c)) $v $r $c"
+}
+
+# ac_budget_warning <state-dir>: a one-line warning when one stop can take longer than HOOK_TIMEOUT
+ac_budget_warning() {
+  local est total v r c h
+  est="$(ac_hook_estimate "$1")"
+  set -- $est
+  total="$1" v="$2" r="$3" c="$4"
+  h="$(ac_int "$HOOK_TIMEOUT" 1800)"
+  [ "$total" -le "$h" ] && return 0
+  echo "Warning: one stop can take ${total}s (checks ~${v}s + review ${r}s + push/CI ${c}s), more than HOOK_TIMEOUT=${h}s. Whatever does not fit is reported as not confirmed, never as passed. Raise HOOK_TIMEOUT or lower REVIEW_TIMEOUT/CI_TIMEOUT."
+}
+
+# ac_hook_settings_json <stop-hook-path> <timeout>: the hook-settings.json for one run
+ac_hook_settings_json() {
+  perl -MJSON::PP -e 'print JSON::PP->new->pretty->canonical->encode({hooks => {Stop => [{hooks => [{
+    type => "command", command => sprintf("bash \"%s\"", $ARGV[0]), timeout => 0 + $ARGV[1] }]}]}})' "$1" "$2"
 }
