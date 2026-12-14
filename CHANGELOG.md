@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Documentation split** (roadmap block 6): the README is a short overview and quick start; the details
+  are in `docs/` (usage, dashboard, configuration, security, troubleshooting). `docs/interface.md`
+  describes SemVer, what is stable from 1.0 and how anything is removed (a deprecation warning for one
+  minor release first). `SECURITY.md` explains private vulnerability reporting. CI checks the links
+  between the pages and that the command table matches `pawl help`.
 - **Linux on par with macOS** (roadmap block 5): desktop notifications through `notify-send` (messages
   that need you stay on screen), install hints for the system's package manager instead of Homebrew only,
   `install.sh` puts `~/.local/bin` on PATH for bash as well as zsh and makes the ntfy topic without

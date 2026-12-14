@@ -83,6 +83,17 @@ check "a script change runs them" bash -c '[ "$(bash "$1" --files README.md lib.
 check "cli/, tests/, tui/ and workflow changes run them" bash -c 'for f in cli/start.sh tests/smoke.sh tui/src/state.ts .github/workflows/ci.yml pawl; do [ "$(bash "$1" --files "$f")" = true ] || exit 1; done' _ "$CC"
 check "a push (main) always runs them" bash -c '[ "$(EVENT=push GITHUB_OUTPUT= bash "$1" | tail -n 1)" = code=true ]' _ "$CC"
 
+echo "[docs] links and the command list"
+if command -v python3 >/dev/null 2>&1; then
+  check "links between README, SECURITY, CONTRIBUTING and docs/ resolve" bash -c 'cd "$1" && python3 scripts/check-doc-links.py' _ "$ROOT"
+else
+  echo "  --   python3 missing, link check skipped"
+fi
+HELP_CMDS="$(bash "$ROOT/pawl" help | sed -n '/^Run/,/^Settings:/p' | grep -E '^  [a-z]' | awk '{print $1}' | sort -u)"
+DOC_CMDS="$(grep -E '^\| `[a-z]' "$ROOT/docs/usage.md" | cut -d'|' -f2 | grep -oE '`[a-z][a-z-]*' | tr -d '`' | sort -u)"
+check "every command in 'pawl help' is in the docs/usage.md command table" bash -c 'for c in $1; do grep -qx "$c" <<<"$2" || { echo "missing in docs/usage.md: $c"; exit 1; }; done' _ "$HELP_CMDS" "$DOC_CMDS"
+check "the docs/usage.md command table lists no command 'pawl help' does not know" bash -c 'for c in $2; do grep -qx "$c" <<<"$1" || { echo "not in pawl help: $c"; exit 1; }; done' _ "$HELP_CMDS" "$DOC_CMDS"
+
 echo
 echo "Result: $PASS ok, $FAILN failed"
 [ "$FAILN" -eq 0 ]
