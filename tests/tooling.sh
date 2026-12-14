@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/tooling.sh - tests for the development tools in scripts/ (commit message check, CHANGELOG
-# helpers for the release workflow, release archive, Homebrew formula) and the single version source. Exit 0 = everything ok.
+# helpers for the release workflow, release archive, Homebrew formula, the agent Stop hook check) and the single version source. Exit 0 = everything ok.
 set -uo pipefail
 # Run from a git hook in a worktree (lefthook pre-push), git exports GIT_DIR and friends: left set,
 # every test repo below would be the developer's own repository (commits, config, pushes to origin)
@@ -156,6 +156,33 @@ for f in smoke tooling; do
   check "$f.sh clears git's repository variables before it makes test repos" \
     grep -q 'unset "$v"; done < <(git rev-parse --local-env-vars)' "$ROOT/tests/$f.sh"
 done
+echo "[agent] Stop hook check for agents working on pawl (scripts/agent-check.sh)"
+AC="$ROOT/scripts/agent-check.sh"
+check "plan: docs-only change runs ShellCheck and tooling, not smoke" bash -c '[ "$(bash "$1" --plan README.md | tr "\n" " ")" = "shellcheck tooling " ]' _ "$AC"
+check "plan: a script change also runs smoke" bash -c 'bash "$1" --plan lib.sh | grep -qx smoke' _ "$AC"
+check "plan: a tui/ change also checks tui/dist" bash -c 'bash "$1" --plan tui/src/state.ts | grep -qx tui-dist' _ "$AC"
+# A throwaway repo with this script and stub checks, so the hook mode runs in seconds
+AR="$TMP/agentrepo"; mkdir -p "$AR/scripts" "$AR/tests" "$TMP/agentbin"
+cp "$AC" "$ROOT/scripts/ci-changes.sh" "$AR/scripts/"
+printf '#!/bin/bash\nexit 0\n' > "$TMP/agentbin/shellcheck"; chmod +x "$TMP/agentbin/shellcheck"
+printf '#!/bin/bash\nd="$(dirname "$0")/.."\n[ -f "$d/fixed" ] && ! grep -q y "$d/notes.md" || { echo "tooling broke"; exit 1; }\n' > "$AR/tests/tooling.sh"
+printf '#!/bin/bash\nexit 0\n' > "$AR/tests/smoke.sh"
+( cd "$AR" && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm init )
+hook() { (cd "$AR" && echo '{}' | PATH="$TMP/agentbin:$PATH" PAWL_AGENT_CHECK_MAX_BLOCKS=2 bash scripts/agent-check.sh); }
+check "hook: nothing changed, nothing printed" bash -c '[ -z "$1" ]' _ "$(hook)"
+echo x > "$AR/notes.md"
+O="$(hook)"
+check "hook: a failing check blocks with valid JSON naming it" bash -c 'perl -MJSON::PP -e "my \$j=decode_json(\$ARGV[0]); exit !(\$j->{decision} eq q(block) && \$j->{reason} =~ /tooling/ && \$j->{reason} =~ /tooling broke/)" "$1"' _ "$O"
+check "hook: inside a pawl run (AC_SESSION) it leaves the checks to the run" bash -c '[ -z "$(cd "$1" && echo "{}" | AC_SESSION=x bash scripts/agent-check.sh)" ]' _ "$AR"
+hook >/dev/null
+check "hook: after MAX_BLOCKS blocks it lets the agent stop with a warning" bash -c 'grep -q systemMessage <<<"$1"' _ "$(hook)"
+touch "$AR/fixed"
+check "hook: passes once the check is fixed" bash -c '[ -z "$1" ]' _ "$(hook)"
+check "hook: remembers the passing state" bash -c '[ -s "$1/.git/pawl-agent-check/ok" ]' _ "$AR"
+echo y >> "$AR/notes.md"
+check "hook: an edit to a new (untracked) file runs the checks again" bash -c 'grep -q "\"decision\":\"block\"" <<<"$1"' _ "$(hook)"
+
+
 echo
 echo "Result: $PASS ok, $FAILN failed"
 [ "$FAILN" -eq 0 ]

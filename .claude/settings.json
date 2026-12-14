@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(bash tests/smoke.sh)",
+      "Bash(bash tests/tooling.sh)",
+      "Bash(bash scripts/agent-check.sh --plan*)",
+      "Bash(shellcheck *)",
+      "Bash(bash -n *)",
+      "Bash(python3 scripts/check-doc-links.py)",
+      "Bash(bash scripts/check-commit-msg.sh *)",
+      "Bash(bash pawl help*)",
+      "Bash(bash pawl version)",
+      "Bash(npm ci)",
+      "Bash(npm run build)",
+      "Bash(lefthook run *)"
+    ],
+    "deny": [
+      "Bash(git push*)",
+      "Bash(LEFTHOOK=0 *)",
+      "Bash(git commit --no-verify*)",
+      "Bash(git commit -n *)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/agent-check.sh\"",
+            "timeout": 900
+          }
+        ]
+      }
+    ]
+  }
+}
