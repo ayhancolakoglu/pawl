@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [0.5.0](https://github.com/ayhancolakoglu/pawl/compare/v0.4.0...v0.5.0) (2026-12-14)
+
+### Highlights
+
 - **Robustness and housekeeping** (roadmap block 4):
   - `pawl config --check [repo]` checks every settings file and names file and line of each mistake;
     `start` refuses to run with one, `doctor` shows it.
@@ -14,8 +18,6 @@
   - A second run on a repo that already has one is refused (they would share the working tree).
 - **Update notice**: pawl looks for a newer release at most once a day and says so in the dashboard,
   `doctor`, `status` and `version`; `pawl update-check` checks now. `UPDATE_CHECK=0` turns it off.
-
-## [0.5.0](https://github.com/ayhancolakoglu/pawl/compare/v0.4.0...v0.5.0) (2026-12-14)
 
 
 ### Features
