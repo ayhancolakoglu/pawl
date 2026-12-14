@@ -28,7 +28,7 @@ cmd_update_check() {
   ac_update_refresh $force
   [ "$quiet" -eq 0 ] || return 0
   local latest
-  latest="$(cut -f2 "$AC_UPDATE_FILE" 2>/dev/null || true)"
+  latest="$(ac_update_latest)"
   if [ -n "$(ac_update_available)" ]; then update_notice
   elif [ -n "$latest" ]; then echo "pawl $AC_VERSION is up to date (newest release: $latest)."
   else echo "Could not reach GitHub to look for a newer release."; fi

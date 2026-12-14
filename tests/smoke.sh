@@ -874,6 +874,16 @@ PATH="$TMP/bin:$PATH" UPDATE_CHECK=1 bash "$ROOT/pawl" update-check >/dev/null 2
 check "update-check asks at most once a day" grep -q '9.9.8' "$AC_HOME/update-check"
 bash "$ROOT/pawl" update-check >/dev/null 2>&1
 check "UPDATE_CHECK=0: nothing is asked and no notice is kept" [ ! -f "$AC_HOME/update-check" ]
+# after an update the saved result can be older than the installed version: never shown as "newest"
+printf '%s\t0.0.1\n' "$(date +%s)" > "$AC_HOME/update-check"
+printf '#!/bin/bash\nexit 7\n' > "$TMP/bin/curl"
+OUT="$(PATH="$TMP/bin:$PATH" UPDATE_CHECK=1 bash "$ROOT/pawl" doctor 2>&1)"
+check "doctor never names a release older than the installed one as newest" bash -c '! grep -q "newest release: 0.0.1" <<<"$1"' _ "$OUT"
+printf '#!/bin/bash\necho "[{\\"tag_name\\":\\"v9.9.7\\"}]"\n' > "$TMP/bin/curl"
+printf '%s\t0.0.1\n' "$(date +%s)" > "$AC_HOME/update-check"
+PATH="$TMP/bin:$PATH" UPDATE_CHECK=1 bash "$ROOT/pawl" update-check >/dev/null 2>&1
+check "a saved result older than the installed version is asked again at once" grep -q '9.9.7' "$AC_HOME/update-check"
+rm -f "$AC_HOME/update-check"
 printf '#!/bin/bash\nexit 7\n' > "$TMP/bin/curl"
 OUT="$(PATH="$TMP/bin:$PATH" UPDATE_CHECK=1 bash "$ROOT/pawl" update-check --force 2>&1)"
 check "update-check offline: a calm message" grep -q 'Could not reach GitHub' <<<"$OUT"
