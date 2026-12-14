@@ -46,7 +46,7 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
 
   # 2) Open prompt (screen unchanged for >= 2 intervals)
   if [ "$q_sent" -eq 0 ] && [ "$idle" -ge $((WATCHDOG_INTERVAL * 2)) ] \
-     && printf '%s' "$pane" | tail -n 15 | grep -Eiq 'Do you want to|Do you trust|\(y/n\)|\[Y/n\]|Enter to confirm|Esc to cancel'; then
+     && printf '%s' "$pane" | tail -n 15 | grep -Eiq 'Do you want to|Do you trust|one you trust|\(y/n\)|\[Y/n\]|Enter to confirm|Esc to cancel'; then
     q_sent=1
     wlog "Open prompt detected"
     notify "pawl: $SESS" "Claude is probably waiting for input/approval. Please take a look: pawl attach"

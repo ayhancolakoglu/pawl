@@ -286,7 +286,7 @@ export const COMMANDS: Command[] = [
 	},
 	{
 		name: 'attach',
-		summary: 'Attach to the tmux session for full control (Ctrl+B, D comes back)',
+		summary: 'Attach to the tmux session for full control (Ctrl+Q comes back)',
 		run: (_a, _r, ctx) => needAlive(ctx) ?? { kind: 'attach', session: ctx.session as string },
 	},
 	{

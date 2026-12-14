@@ -374,7 +374,7 @@ export function stripAnsi(s: string): string {
 // Same patterns as watchdog.sh: an open question or approval prompt in the last lines.
 export function looksLikePrompt(lines: string[]): boolean {
 	const tail = lines.slice(-15).map(stripAnsi).join('\n');
-	return /Do you want to|Do you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel/i.test(tail);
+	return /Do you want to|Do you trust|one you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel/i.test(tail);
 }
 
 export function clientsAttached(session: string): number {
