@@ -24,6 +24,22 @@ cd pawl
 bash tests/smoke.sh           # needs git, perl, tmux; node 20+ for the dashboard tests
 ```
 
+Git hooks run the checks before you commit and push. They use [lefthook](https://lefthook.dev), one
+binary, no Node in the repo root:
+
+```bash
+brew install lefthook         # Linux: see https://lefthook.dev/installation/
+lefthook install              # once per clone
+```
+
+| Hook | Runs |
+|---|---|
+| pre-commit | ShellCheck and `bash -n` on staged scripts; rebuilds `tui/dist` when `tui/` changed and fails if the staged bundle differs |
+| commit-msg | `scripts/check-commit-msg.sh` (format below) |
+| pre-push | `tests/tooling.sh` and `tests/smoke.sh` (about a minute) |
+
+`LEFTHOOK=0 git commit ...` skips them once; CI runs the same checks anyway.
+
 The smoke tests use a temporary `AC_HOME` and stub `claude`/`agy`/`codex` binaries: they never start a
 real Claude run or call a reviewer.
 
@@ -48,12 +64,59 @@ and commit `tui/dist/` together with the source. CI fails if they don't match.
 A new slash command goes into `COMMANDS` in `commands.ts`; give it a smoke test via
 `pawl ui <run> --exec "/yourcommand"`.
 
+## Commit messages and pull request titles
+
+[Conventional Commits](https://www.conventionalcommits.org): `<type>[(scope)][!]: <subject>`, first
+line at most 72 characters, no full stop, imperative mood.
+
+```
+feat(ui): answer Claude's dialogs from the dashboard
+fix(watchdog): notice the folder trust question
+docs: describe the release process
+feat!: drop the auto-claude command
+```
+
+| Type | Use for | Release |
+|---|---|---|
+| `feat` | something new for users | minor |
+| `fix` | a bug fix | patch |
+| `perf` | faster, same behaviour | patch |
+| `docs` | documentation only | listed, no release on its own |
+| `refactor`, `test`, `build`, `ci`, `chore`, `style` | everything else | not listed |
+| `revert` | undoing an earlier commit | patch |
+
+`!` after the type, or a `BREAKING CHANGE:` footer, marks a breaking change (a major release from 1.0;
+before 1.0 a minor). Scopes are optional and lower case: `ui`, `watchdog`, `hook`, `review`,
+`verify`, `install`, `cli`, `readme`.
+
+**Pull requests are squash-merged** (the repository allows nothing else), and the **pull request title
+becomes the one commit on `main`**. So the title is what counts: CI checks it with the same script
+(`PR title` workflow). Commits inside a pull request should follow the format too (the commit-msg
+hook checks them), but they don't reach `main`.
+
+## Releases
+
+Versions follow [SemVer](https://semver.org); the version lives only in `VERSION`.
+[release-please](https://github.com/googleapis/release-please) reads the commits on `main` and keeps one
+pull request open, `chore: release x.y.z`, that bumps `VERSION` and adds the new section to
+`CHANGELOG.md`. Nothing is tagged or published until a maintainer merges that pull request; merging it
+creates the tag `vX.Y.Z` and the GitHub release with the same CHANGELOG section as notes.
+
+- **`## Unreleased` in `CHANGELOG.md` is written by hand**: a line or two per user-visible change, for
+  users. The release workflow moves it into the release as "Highlights", above the generated commit
+  list. Edit the release pull request to polish the notes before merging.
+- A different version than the commits suggest: add a `Release-As: 1.0.0` footer to a commit on `main`
+  (for example in the squash commit's description).
+- Don't edit `VERSION`, `.release-please-manifest.json` or release headings in `CHANGELOG.md` by hand.
+
 ## Before you open a pull request
 
-- `bash tests/smoke.sh` passes, with a test for what you changed
-- `shellcheck -S warning -s bash pawl *.sh` is clean
-- README (and `pawl help` / `help <command>`) describe user-visible changes; add a line to
-  `CHANGELOG.md`
+- `bash tests/smoke.sh` passes, with a test for what you changed (`bash tests/tooling.sh` for
+  `scripts/`)
+- `shellcheck -S warning -s bash pawl *.sh scripts/*.sh` is clean (the pre-commit hook runs it)
+- The title follows Conventional Commits (see above)
+- README (and `pawl help` / `help <command>`) describe user-visible changes; add a line under
+  `## Unreleased` in `CHANGELOG.md`
 
 ## Reporting a security issue
 

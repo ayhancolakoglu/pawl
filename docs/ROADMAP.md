@@ -117,6 +117,9 @@ unchecked.
 - **SemVer policy** in the README: from 1.0, CLI commands and flags, config keys, slash commands, exit
   codes of `verify.sh`/`review.sh` and the files in `state/<session>/` are stable; removals go through
   one minor release with a deprecation warning.
+- ✓ **Versions from commit messages** (done): pull requests are squash-merged and their titles follow
+  Conventional Commits (checked in CI), so `feat:` means a minor and `fix:` a patch release, and
+  `feat!:` / `BREAKING CHANGE:` a major one from 1.0 on (before 1.0: a minor).
 - **Docs split**: README becomes a short overview + quick start; details move to `docs/`
   (`usage.md`, `configuration.md`, `dashboard.md`, `security.md`, `troubleshooting.md` with the common
   problems: trust dialog, reviewer not logged in, nothing pushed, run looks stuck).
@@ -127,9 +130,12 @@ unchecked.
 
 ### 7. Install, update, release
 
-- **Single version source** (`VERSION` file) used by the CLI, the dashboard and the release.
-- **Release workflow**: pushing tag `vX.Y.Z` runs CI, builds the tarball (scripts + prebuilt
-  `tui/dist`) and creates the GitHub release with the CHANGELOG section.
+- ✓ **Single version source** (done): the `VERSION` file, read by the CLI and the dashboard at run time,
+  so a release never needs a rebuild of `tui/dist`.
+- ✓ **Release workflow** (done): release-please keeps a release pull request open with the next
+  version and the CHANGELOG (hand-written "Unreleased" highlights + the commit list). Merging it by
+  hand tags `vX.Y.Z` and creates the GitHub release with that CHANGELOG section; nothing is released
+  before. Still open: attach a tarball (scripts + prebuilt `tui/dist`) to the release for Homebrew.
 - **Homebrew tap** (`ayhancolakoglu/homebrew-tap`, formula `pawl`, depends on `tmux`, optional
   `node`): `brew install ayhancolakoglu/tap/pawl`, `brew upgrade` for updates. `install.sh`
   stays for git checkouts and Linux.
