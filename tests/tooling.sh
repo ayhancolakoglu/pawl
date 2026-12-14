@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/tooling.sh - tests for the development tools in scripts/ (commit message check, CHANGELOG
-# helpers for the release workflow) and the single version source. Exit 0 = everything ok.
+# helpers for the release workflow, release archive, Homebrew formula) and the single version source. Exit 0 = everything ok.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 TMP="$(mktemp -d /tmp/pawl-tooling.XXXXXX)"
@@ -69,11 +69,64 @@ echo "[3] One version source"
 V="$(cat "$ROOT/VERSION")"
 check "VERSION is x.y.z" bash -c '[[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]' _ "$V"
 check "release-please starts from VERSION" grep -q "\"\\.\": \"$V\"" "$ROOT/.release-please-manifest.json"
-check "pawl version prints VERSION" bash -c '[ "$(bash "$1" version)" = "pawl $2" ]' _ "$ROOT/pawl" "$V"
+HEAD_SHORT="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null | cut -c1-7)"
+check "pawl version prints VERSION and the commit" bash -c '[ "$(bash "$1" version)" = "pawl $2${3:+ ($3)}" ]' _ "$ROOT/pawl" "$V" "$HEAD_SHORT"
 if command -v node >/dev/null 2>&1; then
   check "the dashboard prints VERSION" bash -c '[ "$(node "$1" --version)" = "$2" ]' _ "$ROOT/tui/dist/pawl-ui.mjs" "$V"
 fi
 check "no other file carries the version" bash -c '! grep -nE "\"version\": \"[0-9]|AC_VERSION=\"[0-9]|VERSION = .[0-9]" "$1/lib.sh" "$1/tui/package.json" "$1/tui/src/main.tsx"' _ "$ROOT"
+
+echo "[release] archive, Homebrew formula, release workflow"
+if git -C "$ROOT" rev-parse HEAD >/dev/null 2>&1; then
+  REL="$TMP/rel"; HEAD_FULL="$(git -C "$ROOT" rev-parse HEAD)"; HV="$(git -C "$ROOT" show HEAD:VERSION)"
+  ARCHIVE="$(bash "$ROOT/scripts/build-release.sh" "$REL" 2>"$TMP/rel.err")"
+  check "build-release writes pawl-<VERSION>.tar.gz" test "$ARCHIVE" = "$REL/pawl-$HV.tar.gz" -a -s "$REL/pawl-$HV.tar.gz"
+  check "the .sha256 file matches the archive" bash -c 'cd "$1" && if command -v sha256sum >/dev/null; then sha256sum -c "$2.sha256"; else shasum -a 256 -c "$2.sha256"; fi >/dev/null' _ "$REL" "pawl-$HV.tar.gz"
+  mkdir -p "$TMP/x" && tar -xzf "$ARCHIVE" -C "$TMP/x"
+  X="$TMP/x/pawl-$HV"
+  check "the archive has the scripts, cli/, the dashboard build and install.sh" bash -c 'for f in pawl auto-claude lib.sh stop-hook.sh verify.sh review.sh watchdog.sh notify.sh notify-hook.sh install.sh cli/start.sh tui/dist/pawl-ui.mjs VERSION LICENSE config.env.example hook-settings.json.tmpl; do [ -e "$1/$f" ] || { echo "missing: $f"; exit 1; }; done' _ "$X"
+  check "the archive leaves dev files out" bash -c 'for f in tests scripts .github tui/src tui/package.json lefthook.yml AGENTS.md; do [ ! -e "$1/$f" ] || { echo "present: $f"; exit 1; }; done' _ "$X"
+  check "COMMIT in the archive is the commit it was built from" grep -qx "$HEAD_FULL" "$X/COMMIT"
+  check "pawl from the archive names version and commit" bash -c '[ "$(PAWL_HOME="$2/h1" bash "$1/pawl" version)" = "pawl $3 (${4:0:7})" ]' _ "$X" "$TMP" "$HV" "$HEAD_FULL"
+  check "pawl from the archive knows it is no clone" bash -c '. "$1/lib.sh"; [ "$(ac_install_kind)" = archive ]' _ "$X"
+  if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+    A2="$(bash "$ROOT/scripts/build-release.sh" "$TMP/rel2")"
+    check "the same commit gives the same archive" cmp -s "$ARCHIVE" "$A2"
+  fi
+  # Homebrew layout: Cellar/pawl/<v>/libexec with bin/ symlinks, opt/pawl -> the Cellar folder
+  CEL="$TMP/brew/Cellar/pawl/$HV"; mkdir -p "$CEL/bin" "$TMP/brew/opt" "$TMP/brew/bin"
+  cp -R "$X" "$CEL/libexec"
+  ln -s "../Cellar/pawl/$HV" "$TMP/brew/opt/pawl"
+  printf 'homebrew\n%s\n' "$TMP/brew/opt/pawl/libexec" > "$CEL/libexec/INSTALL_SOURCE"
+  ln -s ../libexec/pawl "$CEL/bin/pawl"; ln -s "../Cellar/pawl/$HV/bin/pawl" "$TMP/brew/bin/pawl"
+  BH="$TMP/brewhome"
+  check "Homebrew: pawl version works through the bin symlinks" bash -c '[ "$(PAWL_HOME="$2" bash "$1" version 2>/dev/null)" = "pawl $3 (${4:0:7})" ]' _ "$TMP/brew/bin/pawl" "$BH" "$HV" "$HEAD_FULL"
+  check "Homebrew: the first command creates config.env with a random ntfy topic" bash -c 'grep -Eq "^NTFY_TOPIC=\"ac-[0-9a-f]{24}\"$" "$1/config.env" && [ -d "$1/state" ] && [ -d "$1/repos" ]' _ "$BH"
+  check "Homebrew: config.env is private (600)" bash -c '[ "$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")" = 600 ]' _ "$BH/config.env"
+  cp "$BH/config.env" "$TMP/config.keep"; echo 'REVIEWER="codex"' >> "$BH/config.env"
+  PAWL_HOME="$BH" bash "$TMP/brew/bin/pawl" version >/dev/null 2>&1
+  check "Homebrew: an existing config.env is left alone" grep -q '^REVIEWER="codex"' "$BH/config.env"
+  printf '%s\t9.9.9\n' "$(date +%s)" > "$BH/update-check"
+  check "Homebrew: the update notice says brew upgrade" bash -c 'PAWL_HOME="$2" bash "$1" version | grep -q "Update with: brew upgrade pawl"' _ "$TMP/brew/bin/pawl" "$BH"
+  sed -i.bak 's/^UPDATE_CHECK=.*/UPDATE_CHECK="0"/' "$BH/config.env"
+  check "Homebrew: runs use the stable opt/ path, not the Cellar folder" bash -c 'PAWL_HOME="$2" bash "$1" doctor 2>/dev/null | grep -q "installed via homebrew in $3"' _ "$TMP/brew/bin/pawl" "$BH" "$TMP/brew/opt/pawl/libexec"
+  printf '%s\t9.9.9\n' "$(date +%s)" > "$TMP/h1/update-check"
+  check "archive: the update notice points at the releases page" bash -c 'PAWL_HOME="$2" UPDATE_CHECK=1 bash "$1/pawl" version | grep -q "releases/latest"' _ "$X" "$TMP/h1"
+  refute "archive: pawl does not create config.env on its own" test -e "$TMP/h1/config.env"
+else
+  echo "  --   not a git checkout, archive tests skipped"
+fi
+HF="$ROOT/scripts/homebrew-formula.sh"
+SHA0="$(printf '%064d' 0 | tr 0 a)"
+bash "$HF" 1.2.3 "$SHA0" > "$TMP/pawl.rb"
+check "formula: url, sha256 and version of the release" bash -c 'grep -q "url \"https://github.com/ayhancolakoglu/pawl/releases/download/v1.2.3/pawl-1.2.3.tar.gz\"" "$1" && grep -q "sha256 \"$2\"" "$1"' _ "$TMP/pawl.rb" "$SHA0"
+check "formula: needs tmux and node, links pawl, writes the stable path" bash -c 'grep -q "depends_on \"tmux\"" "$1" && grep -q "depends_on \"node\"" "$1" && grep -q "bin.install_symlink libexec/\"pawl\"" "$1" && grep -q "opt_libexec" "$1"' _ "$TMP/pawl.rb"
+if command -v ruby >/dev/null 2>&1; then check "formula: valid Ruby" ruby -c "$TMP/pawl.rb"; fi
+refute "formula: rejects a bad sha256" bash -c 'bash "$1" 1.2.3 xyz >/dev/null 2>&1' _ "$HF"
+refute "formula: rejects a non-https url" bash -c 'bash "$1" 1.2.3 "$2" http://example.com/x.tgz >/dev/null 2>&1' _ "$HF" "$SHA0"
+RW="$ROOT/.github/workflows/release.yml"
+check "release workflow: release-please and the release branch push use RELEASE_TOKEN" bash -c '[ "$(grep -c "secrets.RELEASE_TOKEN || github.token" "$1")" -ge 2 ]' _ "$RW"
+check "release workflow: uploads the archive and its checksum" grep -q 'gh release upload "$TAG" "$archive" "$archive.sha256"' "$RW"
 
 echo "[ci] which changes run the macOS smoke tests"
 CC="$ROOT/scripts/ci-changes.sh"
