@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [0.4.0](https://github.com/ayhancolakoglu/pawl/compare/v0.3.0...v0.4.0) (2026-12-14)
+
+### Highlights
+
 - **Versioning for contributors**: one version source (`VERSION`, read by `pawl version` and the
   dashboard), releases through a release pull request (release-please), Conventional Commits checked
   on pull request titles, and Git hooks with lefthook. See CONTRIBUTING.
@@ -62,8 +66,6 @@
     runs as typed unless you pick another entry with the arrow keys.
   - The hook path is quoted (home folders with spaces); `install.sh` says when `~/.auto-claude` and
     `~/.pawl` both exist.
-
-## [0.4.0](https://github.com/ayhancolakoglu/pawl/compare/v0.3.0...v0.4.0) (2026-12-14)
 
 
 ### Features
