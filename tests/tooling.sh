@@ -35,7 +35,13 @@ refute "message file: rejects \"Generated with Claude Code\"" msgfile 'docs: x\n
 refute "title: rejects a claude.ai link" title "fix: see https://claude.ai/code/session_01ABC"
 check "message file: may describe the rule in prose" msgfile 'ci: x\n\nRejects lines like "Generated with Claude Code".\n'
 check "message file: keeps other co-authors" msgfile 'fix: x\n\nCo-Authored-By: Jane Doe <jane@example.com>\n'
-check "message file: ignores the diff of git commit -v" msgfile 'fix: x\n# ------------------------ >8 ------------------------\n+Co-Authored-By: Claude <noreply@anthropic.com>\n'
+check "message file: ignores the diff of git commit -v" msgfile 'fix: x\n# ------------------------ >8 ------------------------\n# Do not modify or remove the line above.\n+Co-Authored-By: Claude <noreply@anthropic.com>\n'
+refute "message file: rejects a claude.ai chat link" msgfile 'fix: x\n\nsee https://claude.ai/chat/abc\n'
+refute "message file: rejects attribution in a fixup! commit" msgfile 'fixup! fix: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n'
+check "message file: keeps a co-author named Jean-Claude" msgfile 'fix: x\n\nCo-Authored-By: Jean-Claude Dupont <jc@example.com>\n'
+refute "message file: checks text after a scissors line git keeps (-m/-F)" msgfile 'fix: x\n# ------------------------ >8 ------------------------\nCo-Authored-By: Claude <noreply@anthropic.com>\n'
+check "message file: ignores the diff with core.commentChar ;" bash -c 'printf "fix: x\n; ------------------------ >8 ------------------------\n; Do not modify or remove the line above.\n+see https://claude.ai/code/x\n" > "$2" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.commentChar GIT_CONFIG_VALUE_0=";" bash "$1" "$2"' _ "$ROOT/scripts/check-commit-msg.sh" "$TMP/msg3"
+check "settings turn off Claude Code attribution and session links" python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["attribution"]; sys.exit(not (a["commit"]=="" and a["pr"]=="" and a["sessionUrl"] is False))' "$ROOT/.claude/settings.json"
 check "names the attribution line on failure" bash -c 'printf "fix: x\n\nClaude-Session: y\n" > "$2"; bash "$1" "$2" 2>&1 | grep -q "attribution"' _ "$ROOT/scripts/check-commit-msg.sh" "$TMP/msg2"
 check "explains the format on failure" bash -c 'bash "$1" --title "bad" 2>&1 | grep -q "expected: <type>"' _ "$ROOT/scripts/check-commit-msg.sh"
 

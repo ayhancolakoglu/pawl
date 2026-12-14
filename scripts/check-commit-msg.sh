@@ -7,21 +7,29 @@
 # the repository is public and commits are the author's own.
 set -uo pipefail
 
+exempt=0
 TYPES="feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert"
 # Lines an AI coding tool adds by itself (case-insensitive, extended regex)
-ATTRIBUTION='^co-authored-by:.*(claude|anthropic)|^claude-session:|claude\.ai/code|^[^[:alnum:]]*generated (with|by) \[?claude|^[^[:alnum:]]*requested by .*project thread'
+ATTRIBUTION='^co-authored-by:[[:space:]]*claude([[:space:]<]|$)|^co-authored-by:.*@anthropic\.com|^claude-session:|claude\.ai/|^[^[:alnum:]]*generated (with|by) \[?claude|^[^[:alnum:]]*requested by .*project thread'
 
 if [ "${1:-}" = "--title" ]; then
   [ $# -eq 2 ] || { echo "Usage: $0 --title <text>" >&2; exit 2; }
   line="$2"; what="Pull request title"; text="$2"
 elif [ $# -eq 1 ] && [ -f "$1" ]; then
-  # Without git's "#" lines and the diff below the scissors line of "git commit -v"
-  text="$(sed '/^# -\{24\} >8 -\{24\}$/,$d' "$1" | grep -v '^#')"
-  # First line that is not empty
-  line="$(sed -n '/[^[:space:]]/{p;q;}' <<<"$text")"
+  # git's comment character ("auto" picks one per message; assume the default "#" then)
+  cc="$(git config core.commentChar 2>/dev/null || true)"; case "$cc" in ""|auto) cc="#" ;; esac
+  cc="${cc:0:1}"
+  # The diff "git commit -v" puts below its scissors line: git drops it. Only the verbose scissors
+  # (followed by git's own "Do not modify" line) counts; with -m/-F a scissors line is kept.
+  text="$(awk -v s="$cc ------------------------ >8 ------------------------" \
+              -v n="$cc Do not modify or remove the line above." \
+              'p == 1 && index($0, n) == 1 { exit } p == 1 { print prev } { p = ($0 == s); prev = $0 }
+               p == 0 { print } END { if (p == 1) print prev }' "$1")"
+  # First line that is neither a comment nor empty
+  line="$(awk -v c="$cc" 'index($0, c) != 1 && /[^[:space:]]/ { print; exit }' <<<"$text")"
   what="Commit message"
   # Commits git or an interactive rebase writes itself; they never reach main with squash merges.
-  case "$line" in "Merge "*|"Revert \""*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;; esac
+  case "$line" in "Merge "*|"Revert \""*|"fixup! "*|"squash! "*|"amend! "*) exempt=1 ;; esac
 else
   echo "Usage: $0 <commit-message-file> | --title <text>" >&2; exit 2
 fi
@@ -41,6 +49,9 @@ if [ -n "$hit" ]; then
   echo "  (no Co-Authored-By: Claude, Claude-Session, claude.ai links or \"Generated with Claude Code\")" >&2
   exit 1
 fi
+
+# Attribution is checked first: it is not allowed in git's own merge and fixup commits either.
+[ "$exempt" = 1 ] && exit 0
 
 [ -n "$line" ] || fail "it is empty"
 grep -Eq "^($TYPES)(\([a-z0-9._/-]+\))?!?: [^ ]" <<<"$line" \
