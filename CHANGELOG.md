@@ -13,6 +13,10 @@
   The trust question at `pawl start` now says plainly that you type y or n.
 - **`~` in paths works from the dashboard**: `/init ~/Projects/x` created `./~/Projects/x`; `pawl init`
   and `pawl start` now read `~` and `~/...` as your home folder.
+- **`pawl start` in a new, empty folder**: a folder that is not a Git repo yet is made one (branch `main`,
+  an empty first commit `chore: init`) instead of stopping with "is not a Git repo".
+- **`pawl init "an idea"` without a folder** no longer creates a folder named after the idea: it says to
+  give the folder first (`pawl init <folder> "an idea"`).
 - Development: trial of CodeRabbit as an extra AI reviewer on pull requests (`.coderabbit.yaml`). It only
   comments, reviews against the rules in AGENTS.md, skips release PRs and is not a required check.
 - Development: `tests/smoke.sh` and `tests/tooling.sh` ignore the `GIT_DIR` that git hands a hook. Run as

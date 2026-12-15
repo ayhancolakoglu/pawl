@@ -28,6 +28,9 @@ The first time Claude Code runs in a folder, it asks "Do you trust the files in 
 - in a terminal: shows you the question and asks `Trust this folder in Claude Code and start the run? [y/N]`;
 - otherwise (e.g. `/start` from the dashboard): leaves the question open and tells you so. Answer it in the dashboard (`↑`/`↓` and `Enter` on an empty line go to the question); the watchdog also notifies you while Claude waits.
 
+`pawl start` in a folder that is not a Git repo yet runs `git init -b main` there and makes an empty first
+commit (`chore: init`), so a run can start in a new, empty folder.
+
 pawl only reads Claude Code's saved trust (`~/.claude.json`), it never writes it. If Claude Code ends
 right away (for example after "No, exit"), the run shows as crashed with the reason, the watchdog notifies
 you, and Claude's last screen is kept in `state/<run>/claude-last-screen.txt`.

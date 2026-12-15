@@ -50,6 +50,9 @@ $idea
 EOF
 }
 
+# init_usage_error <message>: a wrong call of pawl init, with the usage line
+init_usage_error() { echo "pawl init: $1" >&2; echo "Usage: pawl init <dir> [\"idea\"] [--template] [--no-commit] [--force]" >&2; exit 64; }
+
 cmd_init() {
   local dir_arg="" idea="" template=0 nocommit=0 force=0
   while [ $# -gt 0 ]; do
@@ -68,6 +71,10 @@ cmd_init() {
   done
   [ -n "$dir_arg" ] || init_usage_error "please provide a project directory."
   dir_arg="$(ac_tilde "$dir_arg")"
+  # /init "a chess game" (only an idea, no folder) would create a folder named after the idea
+  if [ -z "$idea" ] && [ ! -e "$dir_arg" ] && grep -q ' ' <<<"$dir_arg" && ! grep -q '/' <<<"$dir_arg"; then
+    init_usage_error "\"$dir_arg\" looks like an idea, not a folder. Give the folder first: pawl init <folder> \"$dir_arg\""
+  fi
   need git "Install Git."
 
   mkdir -p "$dir_arg/docs" || die "cannot create $dir_arg/docs"

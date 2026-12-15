@@ -7,7 +7,18 @@ set -uo pipefail
 while read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 TMP="$(mktemp -d /tmp/pawl-smoketest.XXXXXX)"
-trap 'rm -rf "$TMP"' EXIT
+# On exit, also end every tmux session this run started, even after a failed test
+smoke_cleanup() {
+  local sn cmd
+  while IFS= read -r sn; do
+    cmd="$(tmux list-panes -t "=$sn:" -F '#{pane_start_command}' 2>/dev/null)"
+    # its command names $TMP, or it is a test run with a state folder in this run's AC_HOME
+    case "$cmd" in *"$TMP"*) tmux kill-session -t "=$sn" 2>/dev/null; continue ;; esac
+    [ -d "$TMP/home/state/$sn" ] && tmux kill-session -t "=$sn" 2>/dev/null
+  done < <(tmux list-sessions -F '#{session_name}' 2>/dev/null)
+  rm -rf "$TMP"
+}
+trap smoke_cleanup EXIT
 export AC_HOME="$TMP/home"; mkdir -p "$AC_HOME/state" "$TMP/bin"
 # A Git identity for the commits the tests make (CI machines have none configured)
 # Do not wait long for Claude Code's trust question (stub claude never shows it, except in [13])
@@ -200,6 +211,12 @@ check "plan has milestones M1-M4" bash -c 'for m in M1 M2 M3 M4; do grep -q -- "
 check "initial commit exists" bash -c 'git -C "$1" log --format=%s | grep -qx "Add initial project plan"' _ "$I"
 # a ~ path from the dashboard (/init ~/x) reaches pawl unexpanded: it means $HOME, not ./~
 ( cd "$TMP" && HOME="$TMP/fakehome" bash "$ROOT/pawl" init '~/tilde-proj' "x" --template --no-commit >/dev/null 2>&1 )
+OUT2="$( cd "$TMP" && bash "$ROOT/pawl" init "das spiel dame" --template --no-commit 2>&1 )"; RC=$?
+check "init: an idea alone (spaces, no folder) is refused with a hint, no folder made" bash -c '[ "$1" -ne 0 ] && grep -q "looks like an idea, not a folder" <<<"$2" && [ ! -e "$3/das spiel dame" ]' _ "$RC" "$OUT2" "$TMP"
+NG="$TMP/nogit"; mkdir -p "$NG"
+PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$NG" --goal x --name nogit </dev/null >/dev/null 2>&1
+check "start: a folder without git becomes a repo on main with a first commit" bash -c '[ "$(git -C "$1" symbolic-ref --short HEAD)" = main ] && [ "$(git -C "$1" log --format=%s)" = "chore: init" ]' _ "$NG"
+bash "$ROOT/pawl" stop nogit >/dev/null 2>&1
 check "init: ~/dir is created under \$HOME, not as ./~" bash -c '[ -f "$1/fakehome/tilde-proj/docs/PLAN.md" ] && [ ! -e "$1/~" ]' _ "$TMP"
 check "commit contains only .gitignore and docs/PLAN.md" [ "$(git -C "$I" show --name-only --format= HEAD | sort | tr '\n' ' ')" = ".gitignore docs/PLAN.md " ]
 check "prints the start command" grep -q -- '--plan docs/PLAN.md --reviewer both' <<<"$OUT"

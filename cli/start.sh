@@ -24,7 +24,15 @@ cmd_start() {
   need claude "Install Claude Code: https://code.claude.com"
   local repo
   repo="$(cd "$repo_arg" 2>/dev/null && pwd -P)" || die "directory not found: $repo_arg"
-  git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$repo is not a Git repo."
+  if ! git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    # a new, empty project folder: make it a repo (a folder inside another repo is never reached here)
+    git -C "$repo" init -q -b main || die "$repo is not a Git repo, and git init failed there."
+    if git -C "$repo" commit -q --allow-empty -m "chore: init" >/dev/null 2>&1; then
+      echo "Git repo:  $repo (initialized, branch main, empty first commit)"
+    else
+      echo "Git repo:  $repo (initialized, branch main; no first commit: set git user.name and user.email)"
+    fi
+  fi
   if [ -n "$reviewer" ]; then
     reviewer="$(ac_reviewer_canon "$reviewer")" || die "--reviewer: use agy, codex, both, none or a list such as agy,codex"
     export AC_REVIEWER="$reviewer"
