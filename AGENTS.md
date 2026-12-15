@@ -56,7 +56,8 @@ Add a smoke test for what you change (`tests/tooling.sh` for `scripts/`). New sl
 test via `pawl ui <run> --exec "/cmd"`. lefthook (`lefthook.yml`) runs the same checks as git hooks.
 In Claude Code, `.claude/settings.json` runs them for you as a Stop hook (`scripts/agent-check.sh`):
 you cannot finish while they fail. Fix the cause; never skip a hook (`LEFTHOOK=0`, `--no-verify`) or
-loosen a check to get through.
+loosen a check to get through. You may push your own branch with a plain `git push` (the pre-push hook
+runs the tests); `--no-verify` and force pushes are blocked.
 
 ## Definition of done
 
