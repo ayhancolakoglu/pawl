@@ -62,15 +62,13 @@ jobs:
       - name: Install codex
         if: steps.ready.outputs.run == 'true'
         run: npm install -g @openai/codex@0.177.3 && codex --version   # pinned: this job holds an API key
-      - name: Log in to codex (the key is only in this step)
-        if: steps.ready.outputs.run == 'true'
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: printenv OPENAI_API_KEY | codex login --with-api-key >/dev/null && codex login status >/dev/null
       - id: review
         name: Review the diff
         if: steps.ready.outputs.run == 'true'
         env:
+          # Only for this step and only for codex exec (no login step: no key stored on disk for the
+          # reviewer to read); review.sh keeps *KEY* variables out of the commands codex runs
+          CODEX_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -86,10 +84,12 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
-          # The reviewer could be talked into printing its stored key: never post that
+          # Second line of defence: never post the key, plain, base64 or hex
           leaked=0
           [ -s "$RUNNER_TEMP/comment.md" ] || { echo "::error::pr-review.sh wrote no comment."; exit 1; }
-          if grep -qF -- "$OPENAI_API_KEY" "$RUNNER_TEMP/comment.md"; then
+          b64="$(printf '%s' "$OPENAI_API_KEY" | base64 | tr -d '\n')"; hex="$(printf '%s' "$OPENAI_API_KEY" | od -An -tx1 | tr -d ' \n')"
+          if grep -qF -- "$OPENAI_API_KEY" "$RUNNER_TEMP/comment.md" || grep -qF -- "${b64:0:40}" "$RUNNER_TEMP/comment.md" \
+             || tr -d ' \n' < "$RUNNER_TEMP/comment.md" | tr 'A-F' 'a-f' | grep -qF -- "${hex:0:40}"; then
             leaked=1
             printf '<!-- pawl-independent-review -->\n### Independent review (codex): not posted\n\nThe answer contained the API key and was dropped. Rotate the OPENAI_API_KEY secret.\n' > "$RUNNER_TEMP/comment.md"
             echo "::error::The review answer contained the API key; it was not posted. Rotate the key."
@@ -108,7 +108,7 @@ jobs:
           RC: ${{ steps.review.outputs.rc }}
         run: |
           case "$RC" in
-            0) echo "No issues found." ;;
+            0) echo "Review finished (see the pull request comment for its result)." ;;
             2) echo "::warning::The reviewer reported issues (see the pull request comment)."; exit 1 ;;
             *) echo "::warning::No usable review (see the pull request comment)."; exit 1 ;;
           esac

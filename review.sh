@@ -149,7 +149,7 @@ run_codex() {
   local wd; wd="$(mktemp -d)"
   # approval_policy=never: a read-only review never asks for approval; without it codex logs on every run
   # that approval requests will be rejected.
-  printf '%s' "$PROMPT" | ac_run_timeout "$RT" codex exec -c approval_policy=never --sandbox read-only --skip-git-repo-check --ephemeral \
+  printf '%s' "$PROMPT" | ac_run_timeout "$RT" codex exec -c approval_policy=never -c shell_environment_policy.ignore_default_excludes=false --sandbox read-only --skip-git-repo-check --ephemeral \
       -C "$wd" -o "$wd/out.txt" - >>"$LOGF" 2>&1
   echo $? > "$TD/codex.rc"
   cat "$wd/out.txt" > "$TD/codex.res" 2>/dev/null || : > "$TD/codex.res"

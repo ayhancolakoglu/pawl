@@ -355,10 +355,11 @@ ac_protected_scan() {
     # A symlink is read only when it points at a regular file (not /dev/zero or a pipe); its id covers
     # the target path and content, so an approval does not survive a change behind the link.
     src="$p"
-    if [ -L "$p" ]; then
+    if [ "$st" = "D" ] || { [ ! -e "$p" ] && [ ! -L "$p" ]; }; then id="deleted"   # git's deletion wins
+    elif [ -L "$p" ]; then
       [ -f "$p" ] || src=/dev/null
-      id="link-$( { readlink "$p"; cat "$src"; } 2>/dev/null | ac_sha | cut -d' ' -f1)"
-    elif [ "$st" = "D" ] || [ ! -e "$p" ]; then id="deleted"; else id="$(ac_sha < "$p" | cut -d' ' -f1)"; fi
+      id="link-$( { readlink "$p"; printf '\0'; cat "$src"; } 2>/dev/null | ac_sha | cut -d' ' -f1)"
+    else id="$(ac_sha < "$p" | cut -d' ' -f1)"; fi
     if grep -Eq "$AC_AGENT_CONFIG_RE" <<<"$p"; then
       printf 'block\tagent-config\t%s\t%s\n' "$p" "$id"
     elif { [ -n "$extra_re" ] && grep -Eq "$extra_re" <<<"$p"; } \
