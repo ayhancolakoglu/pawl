@@ -234,7 +234,7 @@ PRB="$TMP/prbin"; PRD="$TMP/prrepo"; mkdir -p "$PRB" "$PRD"
 # stub codex: logged in; records the prompt; answers with $CODEX_VERDICT
 cat > "$PRB/codex" <<'STUB'
 #!/bin/bash
-[ "$1" = login ] && exit 0
+[ "$1" = login ] && exit "${STUB_LOGIN_RC:-0}"
 out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
 cat > "$PRB_PROMPT"; printf 'src/app.sh:1 looks fine\nVERDICT: %s\n' "${CODEX_VERDICT:-OK}" > "$out"
 STUB
@@ -254,6 +254,10 @@ check "pr review: changed tests are named to the reviewer as protected changes" 
 check "pr review: a diff cut at 100 KB is said, to the reviewer and in the comment" bash -c 'grep -q "The diff was cut at 100000" "$1" && grep -q "later changes were not reviewed" "$2"' _ "$TMP/prompt.txt" "$TMP/comment.md"
 check "pr review: secret files stay filtered, even if the PR's .pawl.env allows them" bash -c '! grep -q supersecret123 "$1"' _ "$TMP/prompt.txt"
 check "pr review: a secret file whose name git would quote is filtered too" bash -c '! grep -q quotedsecret987 "$1"' _ "$TMP/prompt.txt"
+STUB_LOGIN_RC=1 CODEX_API_KEY=test-key prr OK >/dev/null 2>&1; rc=$?
+check "pr review: CODEX_API_KEY is enough, no stored codex login needed (CI)" bash -c '[ "$1" = 0 ] && grep -q "no issues found" "$2"' _ "$rc" "$TMP/comment.md"
+STUB_LOGIN_RC=1 prr OK >/dev/null 2>&1; rc=$?
+check "pr review: without a key or a login the reviewer is skipped, never a pass" bash -c '[ "$1" = 3 ]' _ "$rc"
 prr ISSUES >/dev/null 2>&1; rc=$?
 check "pr review: ISSUES verdict exits 2" bash -c '[ "$1" = 2 ] && grep -q "issues reported" "$2"' _ "$rc" "$TMP/comment.md"
 PRD2="$TMP/prrepo2"; mkdir -p "$PRD2"
@@ -276,6 +280,10 @@ PRD5="$TMP/delrepo"; mkdir -p "$PRD5/sd"
 ( cd "$PRD5" && git init -q && mkdir tests && echo "assert 1" > tests/a_test.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base && git rev-parse HEAD > sd/base-sha \
   && git rm -q tests/a_test.sh && git -c user.email=t@t -c user.name=t commit -qm del && mkdir -p tests && ln -s ../sd/base-sha tests/a_test.sh )
 check "protected scan: a deleted test stays a blocking deletion, even with a symlink left at its path" bash -c 'cd "$1" && . "$2/lib.sh" && ac_protected_scan "$1/sd" | grep -q "^block	deleted-test	tests/a_test.sh"' _ "$PRD5" "$ROOT"
+PRD6="$TMP/dangrepo"; mkdir -p "$PRD6/sd"
+( cd "$PRD6" && git init -q && mkdir tests && echo "assert 1" > tests/b_test.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base && git rev-parse HEAD > sd/base-sha \
+  && rm tests/b_test.sh && ln -s nowhere tests/b_test.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm link )
+check "protected scan: a test replaced by a dangling symlink is a blocking deletion" bash -c 'cd "$1" && . "$2/lib.sh" && ac_protected_scan "$1/sd" | grep -q "^block	deleted-test	tests/b_test.sh"' _ "$PRD6" "$ROOT"
 printf '#!/bin/bash\n[ "$1" = login ] && exit 0\nexit 1\n' > "$PRB/codex"
 prr OK >/dev/null 2>&1; rc=$?
 check "pr review: a failing reviewer is 'no usable review', never a pass" bash -c '[ "$1" = 3 ] && grep -q "no usable review" "$2"' _ "$rc" "$TMP/comment.md"

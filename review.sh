@@ -145,7 +145,8 @@ run_agy() {
 
 run_codex() {
   if ! command -v codex >/dev/null 2>&1; then printf 'codex not installed (npm install -g --prefix ~/.local @openai/codex)' > "$TD/codex.skip"; return; fi
-  if ! codex login status >/dev/null 2>&1; then printf "not logged in (run 'codex login' once)" > "$TD/codex.skip"; return; fi
+  # CODEX_API_KEY (CI) authenticates codex exec without a stored login
+  if [ -z "${CODEX_API_KEY:-}" ] && ! codex login status >/dev/null 2>&1; then printf "not logged in (run 'codex login' once)" > "$TD/codex.skip"; return; fi
   local wd; wd="$(mktemp -d)"
   # approval_policy=never: a read-only review never asks for approval; without it codex logs on every run
   # that approval requests will be rejected.

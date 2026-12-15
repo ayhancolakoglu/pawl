@@ -181,7 +181,9 @@ Every pull request from a branch of this repository gets an independent review: 
 review` workflow (`pull_request_target`, so the workflow and scripts of the base branch run) calls `scripts/pr-review.sh` with codex on the pull request's diff, filtered like a
 run's second reviewer (no secret or forbidden files), and posts the result as one comment that is
 updated on every push. The scripts and the API key (`OPENAI_API_KEY` secret) come from the base branch;
-nothing from the pull request runs there, and pull requests from forks are skipped. The review is
+nothing from the pull request runs there, and pull requests from forks are skipped. Only pawl's
+built-in secret and forbidden-file rules apply there (a repository's own `FORBIDDEN_REGEX` from
+`.pawl.env` or `~/.pawl/repos/` is not read). The review is
 advisory: answer its findings in the pull request (fix them or say why not). `.github/CODEOWNERS` names
 the files that decide how pawl checks work (the hook, `verify.sh`, `review.sh`, `lib.sh`, `tests/`,
 `scripts/`, `.github/`, `.claude/`).

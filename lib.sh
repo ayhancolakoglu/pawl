@@ -355,7 +355,7 @@ ac_protected_scan() {
     # A symlink is read only when it points at a regular file (not /dev/zero or a pipe); its id covers
     # the target path and content, so an approval does not survive a change behind the link.
     src="$p"
-    if [ "$st" = "D" ] || { [ ! -e "$p" ] && [ ! -L "$p" ]; }; then id="deleted"   # git's deletion wins
+    if [ "$st" = "D" ] || [ ! -e "$p" ]; then id="deleted"   # git's deletion and a dangling symlink win
     elif [ -L "$p" ]; then
       [ -f "$p" ] || src=/dev/null
       id="link-$( { readlink "$p"; printf '\0'; cat "$src"; } 2>/dev/null | ac_sha | cut -d' ' -f1)"
