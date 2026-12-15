@@ -198,6 +198,9 @@ check "plan keeps the backticked docs/PLAN.md text" grep -q 'items in `docs/PLAN
 check "plan keeps the code fence" grep -q '^```bash$' "$I/docs/PLAN.md"
 check "plan has milestones M1-M4" bash -c 'for m in M1 M2 M3 M4; do grep -q -- "- \[ \] $m:" "$1" || exit 1; done' _ "$I/docs/PLAN.md"
 check "initial commit exists" bash -c 'git -C "$1" log --format=%s | grep -qx "Add initial project plan"' _ "$I"
+# a ~ path from the dashboard (/init ~/x) reaches pawl unexpanded: it means $HOME, not ./~
+( cd "$TMP" && HOME="$TMP/fakehome" bash "$ROOT/pawl" init '~/tilde-proj' "x" --template --no-commit >/dev/null 2>&1 )
+check "init: ~/dir is created under \$HOME, not as ./~" bash -c '[ -f "$1/fakehome/tilde-proj/docs/PLAN.md" ] && [ ! -e "$1/~" ]' _ "$TMP"
 check "commit contains only .gitignore and docs/PLAN.md" [ "$(git -C "$I" show --name-only --format= HEAD | sort | tr '\n' ' ')" = ".gitignore docs/PLAN.md " ]
 check "prints the start command" grep -q -- '--plan docs/PLAN.md --reviewer both' <<<"$OUT"
 check "help lists init" bash -c 'bash "$1" help | grep -q "^  init <dir>"' _ "$ROOT/pawl"

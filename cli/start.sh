@@ -19,6 +19,7 @@ cmd_start() {
     esac
   done
   [ -n "$repo_arg" ] || repo_arg="."
+  repo_arg="$(ac_tilde "$repo_arg")"; [ -z "$plan" ] || plan="$(ac_tilde "$plan")"
   need tmux "Install it with: $(ac_pkg_hint tmux)"
   need claude "Install Claude Code: https://code.claude.com"
   local repo

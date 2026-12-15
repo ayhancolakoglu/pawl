@@ -296,6 +296,9 @@ ac_session_log_range() {
 ac_sanitize_name() { printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '-' | sed 's/--*/-/g; s/^-//; s/-$//'; }
 ac_now() { date '+%Y-%m-%d %H:%M:%S'; }
 
+# ac_tilde <path>: ~ and ~/... to $HOME (a path from the dashboard or a script reaches pawl unexpanded)
+ac_tilde() { case "$1" in "~") printf '%s\n' "$HOME" ;; \~/*) printf '%s/%s\n' "$HOME" "${1#\~/}" ;; *) printf '%s\n' "$1" ;; esac; }
+
 # ---------------------------------------------------------------------------------------------------
 # Protected files: the files that decide what "the checks pass" means (tests, lint/type/test configs,
 # CI workflows, .claude/, .pawl.env). Claude works inside the repo, so it could loosen them; pawl

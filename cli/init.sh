@@ -67,6 +67,7 @@ cmd_init() {
     shift
   done
   [ -n "$dir_arg" ] || init_usage_error "please provide a project directory."
+  dir_arg="$(ac_tilde "$dir_arg")"
   need git "Install Git."
 
   mkdir -p "$dir_arg/docs" || die "cannot create $dir_arg/docs"
