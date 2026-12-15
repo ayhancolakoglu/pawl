@@ -610,6 +610,45 @@ ac_limit_epoch() {
 # ac_set_run_state <state-dir> <state> [detail]: working | waiting | limit | idle | finished | stopped | ended | crashed
 ac_set_run_state() { printf '%s\t%s\t%s\n' "$2" "$(ac_now)" "${3:-}" > "$1/run-state"; }
 
+# ac_trust_delta: reads a screen with Claude Code's folder trust dialog on stdin and prints how many lines
+# its "Yes" answer is below the cursor (negative: above), or x if it shows no such choice. The order of the
+# answers is not fixed: older versions list "1. Yes, proceed" first, 2.1.x "No, exit" first.
+ac_trust_delta() {
+  perl -ne 'BEGIN { $n = 0; $cur = -1; $yes = -1 }
+    next unless /^\s*(\x{e2}\x{9d}\x{af}|>)?\s*(?:\d+\.\s*)?(Yes|No)\b/;
+    my ($mark, $word) = ($1, $2);
+    $cur = $n if defined $mark;
+    $yes = $n if $word eq "Yes" && $yes < 0;
+    $n++;
+    END { print(($cur < 0 || $yes < 0) ? "x\n" : ($yes - $cur) . "\n") }'
+}
+
+# ac_trust_accept <tmux-target>: moves the cursor of Claude Code's folder trust dialog to "Yes" (checking
+# the screen after every key) and confirms it. Returns 1 without confirming when no Yes is selected.
+ac_trust_accept() {
+  local t="$1" d _
+  for _ in 1 2 3 4 5 6; do
+    d="$(tmux capture-pane -p -t "$t" 2>/dev/null | ac_trust_delta)"   # the visible screen only
+    case "$d" in
+      0) tmux send-keys -t "$t" Enter; return 0 ;;
+      ""|x) return 1 ;;
+      -*) tmux send-keys -t "$t" Up ;;
+      *) tmux send-keys -t "$t" Down ;;
+    esac
+    sleep 0.5
+  done
+  return 1
+}
+
+# ac_exit_reason <screen-file>: a fixed, short reason for Claude Code's exit taken from its last screen
+# (never the screen text itself: it can hold anything), or nothing
+ac_exit_reason() {
+  [ -f "$1" ] || return 0
+  if grep -Eiq "folder isn.t trusted|didn.t start because this folder" "$1"; then echo "the folder is not trusted in Claude Code"
+  elif grep -Eiq "not logged in|please run /login|invalid api key" "$1"; then echo "Claude Code is not logged in"
+  fi
+}
+
 # ---------------------------------------------------------------------------------------------------
 # Config validation: every settings file is checked line by line, with the file and line in each error.
 # ---------------------------------------------------------------------------------------------------

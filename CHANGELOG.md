@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`pawl start --trust` and "y" at the trust question work with Claude Code 2.1**: pawl pressed Enter,
+  but Claude Code 2.1 highlights "No, exit", so Claude ended and the log still said "accepted". pawl now
+  moves to "Yes, I trust this folder", checks that Claude goes on, and says so if it does not.
+- **A Claude Code that ends right away shows as crashed, with the reason**: the run no longer stays
+  "working" or "waiting for input?" (the dashboard sent keys to the closed Claude), the watchdog notifies
+  even when the window closed before it looked, and Claude's last screen is kept in the run's state folder.
 - Development: trial of CodeRabbit as an extra AI reviewer on pull requests (`.coderabbit.yaml`). It only
   comments, reviews against the rules in AGENTS.md, skips release PRs and is not a required check.
 - Development: `tests/smoke.sh` and `tests/tooling.sh` ignore the `GIT_DIR` that git hands a hook. Run as

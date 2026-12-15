@@ -478,14 +478,30 @@ else
 fi
 
 echo "[13] Claude Code's workspace trust question, codex call"
+check "trust: finds Yes in the old dialog (Yes first, highlighted)" bash -c '. "$1/lib.sh"; [ "$(ac_trust_delta < "$1/tests/screens/access-workspace-trust.txt")" = 0 ]' _ "$ROOT"
+check "trust: finds Yes in the 2.1.x dialog (No first, highlighted)" bash -c '. "$1/lib.sh"; [ "$(ac_trust_delta < "$1/tests/screens/access-workspace-trust-2.1.txt")" = 1 ]' _ "$ROOT"
+check "trust: a screen without the dialog gives no answer" bash -c '. "$1/lib.sh"; [ "$(ac_trust_delta < "$1/tests/screens/continue.txt")" = x ]' _ "$ROOT"
 if command -v tmux >/dev/null 2>&1; then
   export NOTIFY_DRYRUN=1
   T13="$TMP/trustrepo"; mkdir -p "$T13"
   git -C "$T13" init -q -b feature; echo x > "$T13/a.txt"; git -C "$T13" add a.txt; git -C "$T13" commit -qm x
+  # Claude Code 2.1.x: "No, exit" is the highlighted answer, so a plain Enter ends Claude
   cat > "$TMP/bin/claude" <<EOF
 #!/bin/bash
-echo "Do you trust the files in this folder?"; echo " > 1. Yes, proceed"; echo "   2. No, exit"; echo "Enter to confirm · Esc to exit"
-read -r a; echo "TRUST-ANSWERED" > "$TMP/trust-answer.txt"; cat
+sel=0
+draw() { printf '\033[2J\033[H'; echo "Accessing workspace:"; echo; echo "Quick safety check: Is this a project you created or one you trust?"; echo
+  if [ "\$sel" = 0 ]; then echo " ❯ No, exit"; echo "   Yes, I trust this folder"; else echo "   No, exit"; echo " ❯ Yes, I trust this folder"; fi
+  echo; echo " enter to confirm · esc to cancel"; }
+draw; stty -icanon -echo min 1
+while :; do
+  c="\$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+  case "\$c" in
+    1b) k="\$(dd bs=2 count=1 2>/dev/null)"; case "\$k" in "[B") sel=1 ;; "[A") sel=0 ;; esac; draw ;;
+    0d|0a) stty sane
+      if [ "\$sel" = 1 ]; then echo "TRUST-ANSWERED" > "$TMP/trust-answer.txt"; printf '\033[2J\033[H'; echo "Claude is working"; exec sleep 300; fi
+      echo "Claude Code didn't start because this folder isn't trusted."; exit 1 ;;
+  esac
+done
 EOF
   chmod +x "$TMP/bin/claude"
   rm -f "$TMP/trust-answer.txt"
@@ -499,6 +515,16 @@ EOF
   check "trust: --trust answers the question" [ -f "$TMP/trust-answer.txt" ]
   check "trust: logged" grep -q 'Workspace trust for .* accepted' "$AC_HOME/state/pawl-trust2/watchdog.log"
   bash "$ROOT/pawl" stop trust2 >/dev/null 2>&1
+  # an answer of "No" (Enter on the highlighted default) ends Claude: the run says so at once, with the reason
+  PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 WATCHDOG_INTERVAL=1 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/pawl" start "$T13" --goal x --name trust4 </dev/null >/dev/null 2>&1
+  tmux send-keys -t "=pawl-trust4:" Enter
+  for _ in 1 2 3 4 5 6 7 8; do [ -f "$AC_HOME/state/pawl-trust4/claude-exit" ] && break; sleep 1; done; sleep 1
+  check "trust: Claude ending at once is recorded as crashed, with the reason" grep -q '^crashed.*code 1: the folder is not trusted' "$AC_HOME/state/pawl-trust4/run-state"
+  check "trust: Claude's last screen is kept" grep -q "isn't trusted" "$AC_HOME/state/pawl-trust4/claude-last-screen.txt"
+  tmux send-keys -t "=pawl-trust4:" Down; sleep 3
+  check "trust: keys pressed after the end do not make the run 'working' again" grep -q '^crashed' "$AC_HOME/state/pawl-trust4/run-state"
+  check "trust: the watchdog says why Claude ended" grep -q 'Claude crashed (exit 1): the folder is not trusted' "$AC_HOME/state/pawl-trust4/watchdog.log"
+  bash "$ROOT/pawl" stop trust4 >/dev/null 2>&1
   mkdir -p "$TMP/cc"; printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}\n' "$(cd "$T13" && pwd -P)" > "$TMP/cc/.claude.json"
   OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/pawl" start "$T13" --goal x --name trust3 </dev/null 2>&1)"
   check "trust: an already trusted folder is not waited for" bash -c '! grep -q "Claude Code asks" <<<"$1"' _ "$OUT"
