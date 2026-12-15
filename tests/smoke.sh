@@ -213,8 +213,9 @@ check "initial commit exists" bash -c 'git -C "$1" log --format=%s | grep -qx "A
 ( cd "$TMP" && HOME="$TMP/fakehome" bash "$ROOT/pawl" init '~/tilde-proj' "x" --template --no-commit >/dev/null 2>&1 )
 OUT2="$( cd "$TMP" && bash "$ROOT/pawl" init "das spiel dame" --template --no-commit 2>&1 )"; RC=$?
 check "init: an idea alone (spaces, no folder) is refused with a hint, no folder made" bash -c '[ "$1" -ne 0 ] && grep -q "looks like an idea, not a folder" <<<"$2" && [ ! -e "$3/das spiel dame" ]' _ "$RC" "$OUT2" "$TMP"
-NG="$TMP/nogit"; mkdir -p "$NG"
-PATH="$TMP/bin:$PATH" bash "$ROOT/pawl" start "$NG" --goal x --name nogit </dev/null >/dev/null 2>&1
+NG="$TMP/nogit"; mkdir -p "$NG" "$TMP/bin-ng"
+printf '#!/bin/bash\nsleep 5\n' > "$TMP/bin-ng/claude"; chmod +x "$TMP/bin-ng/claude"   # never the real claude
+PATH="$TMP/bin-ng:$PATH" bash "$ROOT/pawl" start "$NG" --goal x --name nogit </dev/null >/dev/null 2>&1
 check "start: a folder without git becomes a repo on main with a first commit" bash -c '[ "$(git -C "$1" symbolic-ref --short HEAD)" = main ] && [ "$(git -C "$1" log --format=%s)" = "chore: init" ]' _ "$NG"
 bash "$ROOT/pawl" stop nogit >/dev/null 2>&1
 check "init: ~/dir is created under \$HOME, not as ./~" bash -c '[ -f "$1/fakehome/tilde-proj/docs/PLAN.md" ] && [ ! -e "$1/~" ]' _ "$TMP"
