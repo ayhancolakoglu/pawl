@@ -1,0 +1,10 @@
+# Files that decide how pawl checks its own work and the work of its runs. A change to them needs a
+# review by the maintainer once the ruleset on main requires code owner reviews (see CONTRIBUTING.md).
+/stop-hook.sh  @ayhancolakoglu
+/verify.sh     @ayhancolakoglu
+/review.sh     @ayhancolakoglu
+/lib.sh        @ayhancolakoglu
+/tests/        @ayhancolakoglu
+/scripts/      @ayhancolakoglu
+/.github/      @ayhancolakoglu
+/.claude/      @ayhancolakoglu

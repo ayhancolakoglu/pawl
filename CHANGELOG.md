@@ -13,6 +13,13 @@
 - **One watchdog per run**: starting a run again soon after its tmux session ended (a crash, a closed
   window) left the old watchdog running next to the new one, so notifications such as "Looks finished"
   came twice. `pawl start` now ends the old watchdog first, and a lock keeps a second one from running.
+- Development: every pull request gets an independent review by codex on the filtered diff (the same
+  filter and verdict as a run's second reviewer), posted as a comment; `CODEOWNERS` marks the files
+  that decide how pawl checks work.
+- Reviewers always get a plain text diff, so a `.gitattributes` that marks files as binary cannot hide
+  changes from them, and a diff cut at 100 KB is now said to the reviewer and in `review.md`.
+- Secret files whose names git quotes (a quote, tab or newline in the path) are now filtered out of
+  the reviewers' diff too; before, such a file reached the reviewer.
 
 ## [0.7.0](https://github.com/ayhancolakoglu/pawl/compare/v0.6.0...v0.7.0) (2026-12-14)
 

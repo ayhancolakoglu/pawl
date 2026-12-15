@@ -175,6 +175,19 @@ secret.
   Add a line under `## Unreleased` in `CHANGELOG.md`. Changes to anything listed in
   [docs/interface.md](docs/interface.md) follow its deprecation rules.
 
+## Review
+
+Every pull request from a branch of this repository gets an independent review: the `Independent
+review` workflow (`pull_request_target`, so the workflow and scripts of the base branch run) calls `scripts/pr-review.sh` with codex on the pull request's diff, filtered like a
+run's second reviewer (no secret or forbidden files), and posts the result as one comment that is
+updated on every push. The scripts and the API key (`OPENAI_API_KEY` secret) come from the base branch;
+nothing from the pull request runs there, and pull requests from forks are skipped. Only pawl's
+built-in secret and forbidden-file rules apply there (a repository's own `FORBIDDEN_REGEX` from
+`.pawl.env` or `~/.pawl/repos/` is not read). The review is
+advisory: answer its findings in the pull request (fix them or say why not). `.github/CODEOWNERS` names
+the files that decide how pawl checks work (the hook, `verify.sh`, `review.sh`, `lib.sh`, `tests/`,
+`scripts/`, `.github/`, `.claude/`).
+
 ## Reporting a security issue
 
 Please don't open a public issue for something that could leak secrets or let a run escape its checks.

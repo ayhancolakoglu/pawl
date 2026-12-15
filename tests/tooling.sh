@@ -228,6 +228,74 @@ check "runs: a run without watchdog.log counts 0, its hook timeout from hook-las
 check "runs: a missing state folder is an error" bash -c '! bash "$1" "$2/nope" 2>/dev/null' _ "$AN" "$TMP"
 check "runs: reads ~/.pawl/state by default (AC_HOME)" bash -c '[ "$(AC_HOME="$(dirname "$2")" bash "$1" | grep -c "Summary of 4 run")" = 1 ]' _ "$AN" "$S"
 
+echo "[review] independent review of pull requests (scripts/pr-review.sh, review workflow)"
+PRR="$ROOT/scripts/pr-review.sh"; RV="$ROOT/.github/workflows/review.yml"
+PRB="$TMP/prbin"; PRD="$TMP/prrepo"; mkdir -p "$PRB" "$PRD"
+# stub codex: logged in; records the prompt; answers with $CODEX_VERDICT
+cat > "$PRB/codex" <<'STUB'
+#!/bin/bash
+[ "$1" = login ] && exit "${STUB_LOGIN_RC:-0}"
+out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
+cat > "$PRB_PROMPT"; printf 'src/app.sh:1 looks fine\nVERDICT: %s\n' "${CODEX_VERDICT:-OK}" > "$out"
+STUB
+chmod +x "$PRB/codex"
+( cd "$PRD" && git init -q && echo base > app.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base )
+PRBASE="$(git -C "$PRD" rev-parse HEAD)"
+( cd "$PRD" && echo 'echo changed-line' >> app.sh && printf 'REVIEWER="none"\nALLOW_REGEX="(^|/)\\.env$"\n' > .pawl.env && printf 'API_TOKEN=supersecret123\n' > .env && mkdir -p 'd"q' && printf 'quotedsecret987\n' > 'd"q/.env' \
+  && printf '*.sh -diff\n' > .gitattributes && mkdir -p tests && echo 'assert true' > tests/app_test.sh && ln -s /dev/zero tests/zero_test.sh \
+  && head -c 120000 /dev/zero | tr '\0' 'x' | fold -w 100 > zz.txt \
+  && git add -A && git -c user.email=t@t -c user.name=t commit -qm change )
+prr() { PATH="$PRB:$PATH" PRB_PROMPT="$TMP/prompt.txt" CODEX_VERDICT="$1" perl -e 'alarm 120; exec @ARGV' bash "$PRR" "$PRD" "$PRBASE" "$TMP/comment.md"; }
+prr OK >/dev/null 2>&1; rc=$?
+check "pr review: OK verdict exits 0 and the comment says so" bash -c '[ "$1" = 0 ] && head -n 1 "$2" | grep -q "^<!-- pawl-independent-review -->" && grep -q "no issues found" "$2" && grep -q "VERDICT: OK" "$2"' _ "$rc" "$TMP/comment.md"
+check "pr review: a symlink in the PR (to /dev/zero) is not followed, the review finishes" [ "$rc" != 142 ]
+check "pr review: the reviewer gets the diff, even if .gitattributes marks files as binary" grep -q 'changed-line' "$TMP/prompt.txt"
+check "pr review: changed tests are named to the reviewer as protected changes" bash -c 'grep -q "PROTECTED CHANGES" "$1" && grep -q "tests/app_test.sh" "$1"' _ "$TMP/prompt.txt"
+check "pr review: a diff cut at 100 KB is said, to the reviewer and in the comment" bash -c 'grep -q "The diff was cut at 100000" "$1" && grep -q "later changes were not reviewed" "$2"' _ "$TMP/prompt.txt" "$TMP/comment.md"
+check "pr review: secret files stay filtered, even if the PR's .pawl.env allows them" bash -c '! grep -q supersecret123 "$1"' _ "$TMP/prompt.txt"
+check "pr review: a secret file whose name git would quote is filtered too" bash -c '! grep -q quotedsecret987 "$1"' _ "$TMP/prompt.txt"
+STUB_LOGIN_RC=1 CODEX_API_KEY=test-key prr OK >/dev/null 2>&1; rc=$?
+check "pr review: CODEX_API_KEY is enough, no stored codex login needed (CI)" bash -c '[ "$1" = 0 ] && grep -q "no issues found" "$2"' _ "$rc" "$TMP/comment.md"
+STUB_LOGIN_RC=1 prr OK >/dev/null 2>&1; rc=$?
+check "pr review: without a key or a login the reviewer is skipped, never a pass" bash -c '[ "$1" = 3 ]' _ "$rc"
+prr ISSUES >/dev/null 2>&1; rc=$?
+check "pr review: ISSUES verdict exits 2" bash -c '[ "$1" = 2 ] && grep -q "issues reported" "$2"' _ "$rc" "$TMP/comment.md"
+PRD2="$TMP/prrepo2"; mkdir -p "$PRD2"
+( cd "$PRD2" && git init -q && echo base > app.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base && printf 'X=1\n' > .env && git add -A && git -c user.email=t@t -c user.name=t commit -qm env )
+PATH="$PRB:$PATH" PRB_PROMPT="$TMP/prompt2.txt" bash "$PRR" "$PRD2" "$(git -C "$PRD2" rev-parse HEAD~1)" "$TMP/comment2.md" >/dev/null 2>&1
+check "pr review: a PR with only filtered files says nothing was reviewed, not 'no issues found'" bash -c 'grep -q "nothing reviewed" "$1" && ! grep -q "no issues found" "$1"' _ "$TMP/comment2.md"
+PRD3="$TMP/prrepo3"; mkdir -p "$PRD3"
+( cd "$PRD3" && git init -q && printf '.env\n' > .gitignore && echo base > app.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base \
+  && printf 'ignoredsecret555\n' > .env && printf 'x\n' > "$(printf '.env\n.env.example')" && echo more >> app.sh )
+PATH="$PRB:$PATH" PRB_PROMPT="$TMP/prompt3.txt" bash "$PRR" "$PRD3" "$(git -C "$PRD3" rev-parse HEAD)" "$TMP/comment3.md" >/dev/null 2>&1
+check "pr review: an untracked name with a newline cannot smuggle in a forbidden file" bash -c 'grep -q "more" "$1" && ! grep -q ignoredsecret555 "$1"' _ "$TMP/prompt3.txt"
+REVIEWER=none bash "$PRR" "$PRD3" "$(git -C "$PRD3" rev-parse HEAD)" "$TMP/comment4.md" >/dev/null 2>&1
+check "pr review: with no reviewer the comment says nothing was reviewed" bash -c 'grep -q "nothing reviewed" "$1" && ! grep -q "no issues found" "$1"' _ "$TMP/comment4.md"
+PRD4="$TMP/linkrepo"; mkdir -p "$PRD4/sd"
+( cd "$PRD4" && git init -q && echo a > cfg.toml && git add -A && git -c user.email=t@t -c user.name=t commit -qm base && git rev-parse HEAD > sd/base-sha && ln -s cfg.toml .ruff.toml )
+lid1="$(cd "$PRD4" && echo c > cfg.toml && . "$ROOT/lib.sh" && ac_protected_scan "$PRD4/sd" | grep ruff)"
+lid2="$(cd "$PRD4" && echo d > cfg.toml && . "$ROOT/lib.sh" && ac_protected_scan "$PRD4/sd" | grep ruff)"
+check "protected scan: a protected symlink's id changes when the file behind it changes" bash -c '[ -n "$1" ] && [ -n "$2" ] && [ "$1" != "$2" ]' _ "$lid1" "$lid2"
+PRD5="$TMP/delrepo"; mkdir -p "$PRD5/sd"
+( cd "$PRD5" && git init -q && mkdir tests && echo "assert 1" > tests/a_test.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base && git rev-parse HEAD > sd/base-sha \
+  && git rm -q tests/a_test.sh && git -c user.email=t@t -c user.name=t commit -qm del && mkdir -p tests && ln -s ../sd/base-sha tests/a_test.sh )
+check "protected scan: a deleted test stays a blocking deletion, even with a symlink left at its path" bash -c 'cd "$1" && . "$2/lib.sh" && ac_protected_scan "$1/sd" | grep -q "^block	deleted-test	tests/a_test.sh"' _ "$PRD5" "$ROOT"
+PRD6="$TMP/dangrepo"; mkdir -p "$PRD6/sd"
+( cd "$PRD6" && git init -q && mkdir tests && echo "assert 1" > tests/b_test.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm base && git rev-parse HEAD > sd/base-sha \
+  && rm tests/b_test.sh && ln -s nowhere tests/b_test.sh && git add -A && git -c user.email=t@t -c user.name=t commit -qm link )
+check "protected scan: a test replaced by a dangling symlink is a blocking deletion" bash -c 'cd "$1" && . "$2/lib.sh" && ac_protected_scan "$1/sd" | grep -q "^block	deleted-test	tests/b_test.sh"' _ "$PRD6" "$ROOT"
+printf '#!/bin/bash\n[ "$1" = login ] && exit 0\nexit 1\n' > "$PRB/codex"
+prr OK >/dev/null 2>&1; rc=$?
+check "pr review: a failing reviewer is 'no usable review', never a pass" bash -c '[ "$1" = 3 ] && grep -q "no usable review" "$2"' _ "$rc" "$TMP/comment.md"
+check "review workflow: never runs for pull requests from forks" grep -q 'github.event.pull_request.head.repo.full_name == github.repository' "$RV"
+check "review workflow: pull_request_target, so the base branch's workflow runs with the key" bash -c 'grep -q "^  pull_request_target:" "$1" && ! grep -q "^  pull_request:" "$1"' _ "$RV"
+check "review workflow: the key only as CODEX_API_KEY for the review and for the leak check, no codex login" bash -c '[ "$(grep -c "CODEX_API_KEY: \${{ secrets.OPENAI_API_KEY }}" "$1")" = 1 ] && [ "$(grep -c "OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }}" "$1")" = 1 ] && [ "$(grep -c "secrets.OPENAI_API_KEY" "$1")" = 3 ] && ! grep -q "codex login" "$1"' _ "$RV"
+check "review workflow: the leak check also looks for the key in base64 and hex" bash -c 'grep -q "grep -qF -- \"\$OPENAI_API_KEY\"" "$1" && grep -q "base64" "$1" && grep -q "od -An -tx1" "$1"' _ "$RV"
+check "review: codex keeps *KEY* variables out of the commands it runs" grep -q 'shell_environment_policy.ignore_default_excludes=false' "$ROOT/review.sh"
+check "review workflow: exit 0 is not announced as a clean review" bash -c '! grep -q "No issues found" "$1"' _ "$RV"
+check "review workflow: runs the scripts from the base branch, nothing from the pull request" bash -c 'grep -q "bash base/scripts/pr-review.sh pr " "$1" && ! grep -Eq "(bash|sh|source|\.) pr/" "$1"' _ "$RV"
+check "review workflow: a leaked key fails the job, and codex is pinned" bash -c 'grep -q "\[ \"\$leaked\" = 0 \] || exit 1" "$1" && grep -Eq "@openai/codex@[0-9]+\.[0-9]+\.[0-9]+" "$1"' _ "$RV"
+check "review workflow: does not rename or replace a required check" bash -c '! grep -Eq "name: (ShellCheck|Smoke tests|Dashboard build is up to date|Conventional Commits title)" "$1"' _ "$RV"
 
 echo
 echo "Result: $PASS ok, $FAILN failed"

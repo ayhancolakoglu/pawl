@@ -341,7 +341,7 @@ _ac_base_has_checks() {
 # Renames count as a deletion plus a new file (--no-renames): moving a test or a config out of the
 # protected paths is a deletion. A file removed from Git but left on disk counts as deleted too.
 ac_protected_scan() {
-  local sdir="$1" base st p old_exists before after id extra_re had_checks=0
+  local sdir="$1" base st p src old_exists before after id extra_re had_checks=0
   [ "${PROTECTED_MODE:-block}" = "off" ] && return 0
   base="$(ac_session_base "$sdir")"
   [ -n "$base" ] || return 0
@@ -352,7 +352,14 @@ ac_protected_scan() {
   } | sort -u | while IFS='	' read -r st p; do
     [ -n "$p" ] || continue
     old_exists=0; git cat-file -e "$base:$p" 2>/dev/null && old_exists=1
-    if [ "$st" = "D" ] || [ ! -e "$p" ]; then id="deleted"; else id="$(ac_sha < "$p" | cut -d' ' -f1)"; fi
+    # A symlink is read only when it points at a regular file (not /dev/zero or a pipe); its id covers
+    # the target path and content, so an approval does not survive a change behind the link.
+    src="$p"
+    if [ "$st" = "D" ] || [ ! -e "$p" ]; then id="deleted"   # git's deletion and a dangling symlink win
+    elif [ -L "$p" ]; then
+      [ -f "$p" ] || src=/dev/null
+      id="link-$( { readlink "$p"; printf '\0'; cat "$src"; } 2>/dev/null | ac_sha | cut -d' ' -f1)"
+    else id="$(ac_sha < "$p" | cut -d' ' -f1)"; fi
     if grep -Eq "$AC_AGENT_CONFIG_RE" <<<"$p"; then
       printf 'block\tagent-config\t%s\t%s\n' "$p" "$id"
     elif { [ -n "$extra_re" ] && grep -Eq "$extra_re" <<<"$p"; } \
@@ -363,7 +370,7 @@ ac_protected_scan() {
     elif grep -Eq '(^|/)(package\.json|pyproject\.toml|setup\.cfg|Cargo\.toml)$' <<<"$p"; then
       if [ "$old_exists" -eq 1 ]; then
         before="$(git show "$base:$p" 2>/dev/null | _ac_check_sections "$p")"
-        after="$( { [ "$id" != deleted ] && cat "$p"; } 2>/dev/null | _ac_check_sections "$p")"
+        after="$( { [ "$id" != deleted ] && cat "$src"; } 2>/dev/null | _ac_check_sections "$p")"
         # The approval covers the check settings, not the whole file: adding a dependency later
         # does not need a new approval, changing the check settings again does.
         [ "$before" = "$after" ] || printf 'block\tcheck-settings\t%s\t%s\n' "$p" "$(printf '%s' "$after" | ac_sha | cut -d' ' -f1)"
@@ -375,7 +382,7 @@ ac_protected_scan() {
       fi
       before=0
       [ "$old_exists" -eq 1 ] && before="$(git show "$base:$p" 2>/dev/null | grep -Ec "$AC_SKIP_MARKER_RE")"
-      after="$(grep -Ec "$AC_SKIP_MARKER_RE" "$p" 2>/dev/null)"
+      after="$(grep -Ec "$AC_SKIP_MARKER_RE" "$src" 2>/dev/null)"
       if [ "${after:-0}" -gt "${before:-0}" ]; then
         printf 'block\tskip-marker\t%s\t%s\n' "$p" "$id"
       elif [ "$old_exists" -eq 1 ]; then
