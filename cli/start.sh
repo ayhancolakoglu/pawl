@@ -129,6 +129,9 @@ EOF
   {
     echo '#!/bin/bash'
     printf 'cd %q || exit 1\n' "$repo"
+    # A GIT_DIR (or GIT_WORK_TREE ...) in tmux's environment, left there by whatever started the tmux server
+    # (a git hook, for example), would point Claude's git at another repository
+    echo 'unset $(git rev-parse --local-env-vars 2>/dev/null) GIT_DIR GIT_WORK_TREE'
     printf 'export AC_HOME=%q AC_SESSION=%q AC_REPO=%q AC_STATE_DIR=%q AC_NOTES_DIR=%q\n' "$AC_HOME" "$s" "$repo" "$sd" "$sd/notes"
     if [ -n "${AC_REVIEWER:-}" ]; then printf 'export AC_REVIEWER=%q\n' "$AC_REVIEWER"; fi
     if [ -n "${AC_AUTO_PUSH:-}" ]; then printf 'export AC_AUTO_PUSH=%q\n' "$AC_AUTO_PUSH"; fi
@@ -226,9 +229,11 @@ handle_trust() {
   done
   [ -n "$pane" ] || return 0
   if [ "$flag" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
-    echo "Claude Code asks whether to trust $root (first run in this folder):"
-    printf '%s\n' "$pane" | grep -v '^[[:space:]]*$' | tail -n 20 | sed 's/^/  | /'
-    printf 'Trust this folder in Claude Code and start the run? [y/N] '
+    echo "Claude Code asks whether to trust $root (first run in this folder). Its question:"
+    # shown without Claude's cursor mark: this is only a preview, the answer is typed below
+    printf '%s\n' "$pane" | grep -v '^[[:space:]]*$' | tail -n 20 | sed -E 's/^[[:space:]]*(❯|>)[[:space:]]/  /; s/^/  | /'
+    echo "pawl answers it for you: y chooses \"Yes, I trust this folder\", n leaves it open."
+    printf 'Type y or n, then Enter [y/N]: '
     IFS= read -r ans || ans=""
     case "$ans" in y|Y|yes|YES) flag=1 ;; esac
   fi

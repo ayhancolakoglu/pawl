@@ -514,6 +514,8 @@ EOF
   for _ in 1 2 3 4 5; do [ -f "$TMP/trust-answer.txt" ] && break; sleep 1; done
   check "trust: --trust answers the question" [ -f "$TMP/trust-answer.txt" ]
   check "trust: logged" grep -q 'Workspace trust for .* accepted' "$AC_HOME/state/pawl-trust2/watchdog.log"
+  # a GIT_DIR in tmux's environment (from a git hook that started the tmux server) must not reach Claude
+  check "start: launch.sh drops GIT_DIR and GIT_WORK_TREE before Claude starts" bash -c 'u="$(grep "^unset .*local-env-vars" "$1")" && [ "$(cd "$2" && GIT_DIR=/elsewhere/.git GIT_WORK_TREE=/elsewhere bash -c "$u; git rev-parse --show-toplevel")" = "$(cd "$2" && pwd -P)" ]' _ "$AC_HOME/state/pawl-trust2/launch.sh" "$T13"
   bash "$ROOT/pawl" stop trust2 >/dev/null 2>&1
   # an answer of "No" (Enter on the highlighted default) ends Claude: the run says so at once, with the reason
   PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 WATCHDOG_INTERVAL=1 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/pawl" start "$T13" --goal x --name trust4 </dev/null >/dev/null 2>&1

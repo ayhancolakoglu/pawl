@@ -8,6 +8,9 @@
 - **A Claude Code that ends right away shows as crashed, with the reason**: the run no longer stays
   "working" or "waiting for input?" (the dashboard sent keys to the closed Claude), the watchdog notifies
   even when the window closed before it looked, and Claude's last screen is kept in the run's state folder.
+- **A run's git always works in its own repository**: a `GIT_DIR` or `GIT_WORK_TREE` left in tmux's
+  environment (for example by a git hook that started the tmux server) is dropped before Claude starts.
+  The trust question at `pawl start` now says plainly that you type y or n.
 - Development: trial of CodeRabbit as an extra AI reviewer on pull requests (`.coderabbit.yaml`). It only
   comments, reviews against the rules in AGENTS.md, skips release PRs and is not a required check.
 - Development: `tests/smoke.sh` and `tests/tooling.sh` ignore the `GIT_DIR` that git hands a hook. Run as
