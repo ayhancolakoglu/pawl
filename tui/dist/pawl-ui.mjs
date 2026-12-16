@@ -16506,6 +16506,7 @@ function parseLine(line) {
 var REVIEWER_HINTS = [
   { value: "agy", note: "Gemini (Antigravity CLI)" },
   { value: "codex", note: "OpenAI Codex CLI" },
+  { value: "claude", note: "a separate code review by Claude Code" },
   { value: "agy,codex", note: "both, agy first" },
   { value: "codex,agy", note: "both, codex first" },
   { value: "none", note: "no second reviewer" },
@@ -16529,11 +16530,12 @@ var REVIEWER_HINTS = [
   {
     name: "reviewer",
     aliases: ["reviewers"],
-    args: "[slot] <agy|codex|none|list>",
+    args: "[slot] <agy|codex|claude|none|list>",
     summary: "Set the second reviewers (e.g. /reviewer agy,codex  /reviewer 2 codex)",
     argHints: (args2) => args2.length >= 2 && /^\d+$/.test(args2[0]) ? [
       { value: "agy", note: "Gemini" },
       { value: "codex", note: "OpenAI Codex" },
+      { value: "claude", note: "Claude Code review" },
       { value: "none", note: "clear this slot" }
     ] : REVIEWER_HINTS,
     run: (args2, _raw, ctx) => args2.length === 0 ? {
@@ -17104,7 +17106,7 @@ function tabLines(tab2, meta, status) {
     case "checks":
       return { lines: split(readText(f.verify)), empty: "No check has run yet. verify.sh runs every time Claude stops." };
     case "review": {
-      if (meta.reviewer === "none") return { lines: [], empty: "No second reviewer for this run (--reviewer agy|codex|both)." };
+      if (meta.reviewer === "none") return { lines: [], empty: "No second reviewer for this run (--reviewer agy|codex|claude|both)." };
       let md = split(readText(f.reviewMd)), log = split(readText(f.reviewLog, 64 * 1024)).slice(-20), lines = [...md];
       return log.length > 0 && lines.push("", `\u2500\u2500 review.log (last ${log.length} lines) \u2500\u2500`, ...log), { lines, empty: `The reviewer (${meta.reviewer}) has not run yet. It runs after the checks pass.` };
     }

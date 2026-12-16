@@ -34,7 +34,7 @@ cmd_start() {
     fi
   fi
   if [ -n "$reviewer" ]; then
-    reviewer="$(ac_reviewer_canon "$reviewer")" || die "--reviewer: use agy, codex, both, none or a list such as agy,codex"
+    reviewer="$(ac_reviewer_canon "$reviewer")" || die "--reviewer: use agy, codex, claude, both, none or a list such as agy,codex"
     export AC_REVIEWER="$reviewer"
   fi
   if [ -n "$push" ]; then export AC_AUTO_PUSH="$push"; fi
