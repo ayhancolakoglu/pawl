@@ -23,18 +23,22 @@ the worktree when the pull request is merged: `git worktree remove ../pawl-my-to
 
 pawl's own checks are the ones in [AGENTS.md](../AGENTS.md). Give the run the same set through
 `VERIFY_CMD`, in `~/.pawl/repos/<folder>.env` (outside the repo, frozen at start, see
-[configuration.md](configuration.md)). The folder is the worktree's folder name:
+[configuration.md](configuration.md)). The folder is the worktree's folder name. Add the keys to the
+file (later lines win), so settings already saved there, such as permission answers, stay:
 
 ```bash
-cat > ~/.pawl/repos/pawl-my-topic.env <<'EOF'
+cat >> ~/.pawl/repos/pawl-my-topic.env <<'EOF'
 VERIFY_CMD="shellcheck -S warning -s bash pawl auto-claude ./*.sh cli/*.sh scripts/*.sh tests/tooling.sh && bash tests/tooling.sh && bash tests/smoke.sh"
 HOOK_TIMEOUT=2400
 PROTECTED_REGEX='^scripts/|^lefthook\.yml$'
+PROTECTED_MODE=block
 EOF
 ```
 
 `tests/smoke.sh` takes a few minutes, so raise `HOOK_TIMEOUT` to leave room for the reviewers
-(`pawl doctor` warns when the budget does not add up). The default protected files already cover
+(`pawl start` warns when the estimated budget for this run does not add up; the check time in it is
+an estimate). `PROTECTED_MODE=block` is set here so a global `PROTECTED_MODE=off` does not turn the
+protection off for this run. The default protected files already cover
 `tests/`, `.github/workflows/` and `.claude/`, so the run cannot loosen pawl's own tests or the Stop
 hook in `.claude/settings.json` without you seeing it. `PROTECTED_REGEX` adds `scripts/` (the commit
 message check, `agent-check.sh`, the CI helpers) and `lefthook.yml`, which judge pawl's own changes too.
@@ -47,16 +51,17 @@ the same checks in ordinary Claude Code sessions) does nothing, so the checks do
 Give the run a name that says it is pawl working on pawl, so its logs are easy to tell apart:
 
 ```bash
-pawl start ../pawl-my-topic --name pawl-dev-my-topic --goal "..." --reviewer agy,codex
+pawl start ../pawl-my-topic --name pawl-dev-my-topic --goal "..." --reviewer agy,codex --no-push
 ```
 
 Keep the goal to one topic: the result should be one pull request that can be reviewed in about ten
-minutes (see the definition of done in AGENTS.md). Don't use `--push` on pawl itself; push and open
-the pull request yourself after reading the diff.
+minutes (see the definition of done in AGENTS.md). `--no-push` keeps a global `AUTO_PUSH=1` from
+pushing; push and open the pull request yourself after reading the diff.
 
 ## Read what the runs went through
 
-`scripts/analyze-runs.sh` summarises the run folders in `~/.pawl/state` (or the folder you pass):
+`scripts/analyze-runs.sh` summarises the run folders in `~/.pawl/state` (or the folder you pass). Run it
+from a checkout that has it: the worktree, or the installed checkout after `git pull`:
 
 ```bash
 bash scripts/analyze-runs.sh                    # all runs in ~/.pawl/state
