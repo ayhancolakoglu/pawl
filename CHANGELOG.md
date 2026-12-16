@@ -2,11 +2,13 @@
 
 ## Unreleased
 
+## [0.8.0](https://github.com/ayhancolakoglu/pawl/compare/v0.7.1...v0.8.0) (2026-12-16)
+
+### Highlights
+
 - **Start the run right after planning**: `pawl init` (and `/init` in the dashboard) asks
   `Start the autonomous run now?` once the plan is written, starts it on `docs/PLAN.md` and, from the
   dashboard, opens the run there. `--start` and `--no-start` decide without asking.
-
-## [0.8.0](https://github.com/ayhancolakoglu/pawl/compare/v0.7.1...v0.8.0) (2026-12-16)
 
 
 ### Features
