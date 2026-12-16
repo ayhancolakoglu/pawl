@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [0.7.1](https://github.com/ayhancolakoglu/pawl/compare/v0.7.0...v0.7.1) (2026-12-16)
+
+### Highlights
+
 - **`pawl start --trust` and "y" at the trust question work with Claude Code 2.1**: pawl pressed Enter,
   but Claude Code 2.1 highlights "No, exit", so Claude ended and the log still said "accepted". pawl now
   moves to "Yes, I trust this folder", checks that Claude goes on, and says so if it does not.
@@ -37,8 +41,6 @@
   changes from them, and a diff cut at 100 KB is now said to the reviewer and in `review.md`.
 - Secret files whose names git quotes (a quote, tab or newline in the path) are now filtered out of
   the reviewers' diff too; before, such a file reached the reviewer.
-
-## [0.7.1](https://github.com/ayhancolakoglu/pawl/compare/v0.7.0...v0.7.1) (2026-12-16)
 
 
 ### Bug Fixes
