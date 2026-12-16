@@ -6,6 +6,13 @@
   `Start the autonomous run now?` once the plan is written, starts it on `docs/PLAN.md` and, from the
   dashboard, opens the run there. `--start` and `--no-start` decide without asking.
 
+## [0.8.0](https://github.com/ayhancolakoglu/pawl/compare/v0.7.1...v0.8.0) (2026-12-16)
+
+
+### Features
+
+* **init:** offer to start the run right after planning ([#53](https://github.com/ayhancolakoglu/pawl/issues/53)) ([9f94b58](https://github.com/ayhancolakoglu/pawl/commit/9f94b58d6236311165e71e35a23480e44dc60b0f))
+
 ## [0.7.1](https://github.com/ayhancolakoglu/pawl/compare/v0.7.0...v0.7.1) (2026-12-16)
 
 ### Highlights
