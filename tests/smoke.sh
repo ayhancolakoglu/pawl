@@ -137,7 +137,9 @@ EOF
 chmod +x "$TMP/bin-rv/claude"
 PATH="$TMP/bin-rv:$PATH" AC_REVIEWER=claude bash "$ROOT/review.sh" "$R" t5c >/dev/null 2>&1
 check "claude reviewer: OK -> exit 0, shown as Claude Code review" bash -c '[ "$1" -eq 0 ] && grep -q "^## claude (Claude Code review)" "$2"' _ $? "$AC_HOME/state/t5c/review.md"
-check "claude reviewer: -p without tools, settings or MCP, outside the repo, diff in the prompt" bash -c 'grep -qx -- -p "$1" && [ "$(grep -A1 -x -- --tools "$1" | tail -n 1)" = "" ] && grep -qx -- --setting-sources "$1" && grep -qx -- --strict-mcp-config "$1" && [ "$(cat "$2")" != "$4" ] && grep -q "new line" "$3"' _ "$TMP/rv-args.txt" "$TMP/rv-cwd.txt" "$TMP/rv-prompt.txt" "$(cd "$R" && pwd -P)"
+# both flags must be there, each followed by an empty argument (no tools, no setting sources)
+EMPTYARGS='$0=="--tools"{t=NR} t&&NR==t+1&&$0==""{ok++} $0=="--setting-sources"{s=NR} s&&NR==s+1&&$0==""{ok++} END{exit ok!=2}'
+check "claude reviewer: -p without tools, settings or MCP, outside the repo, diff in the prompt" bash -c 'grep -qx -- -p "$1" && awk "$5" "$1" && grep -qx -- --strict-mcp-config "$1" && [ "$(cat "$2")" != "$4" ] && grep -q "new line" "$3"' _ "$TMP/rv-args.txt" "$TMP/rv-cwd.txt" "$TMP/rv-prompt.txt" "$(cd "$R" && pwd -P)" "$EMPTYARGS"
 PATH="$TMP/bin-rv:$PATH" RV_VERDICT=ISSUES AC_REVIEWER=claude,agy bash "$ROOT/review.sh" "$R" t5c >/dev/null 2>&1
 check "claude reviewer: ISSUES -> exit 2" [ $? -eq 2 ]
 
@@ -251,9 +253,12 @@ OUT2="$(bash -c 'onoff() { if [ "${1:-0}" = 1 ]; then echo on; else echo off; fi
 check "init: an unknown reviewer is asked again, then reviewers and auto-push are saved" bash -c 'grep -q "Unknown reviewer" <<<"$1" && grep -qx "REVIEWER=\"claude,codex\"" "$2" && grep -qx "AUTO_PUSH=\"1\"" "$2"' _ "$OUT2" "$AC_HOME/repos/runsettings.env"
 OUT2="$(bash -c 'onoff() { if [ "${1:-0}" = 1 ]; then echo on; else echo off; fi; }; . "$1/lib.sh"; . "$1/cli/init.sh"; ac_load_config; ask_run_settings "$2"' _ "$ROOT" "$RS" <<<$'\n\n' 2>&1)"
 check "init: Enter keeps the saved reviewers and auto-push" bash -c 'grep -q "Reviewer \[claude,codex\]" <<<"$1" && grep -qx "REVIEWER=\"claude,codex\"" "$2" && grep -qx "AUTO_PUSH=\"1\"" "$2"' _ "$OUT2" "$AC_HOME/repos/runsettings.env"
+printf '# kept\nPERMIT_NETWORK="1"\n' > "$TMP/multi.env"
+bash -c '. "$1/lib.sh"; ac_set_env_value "$2" REVIEWER claude AUTO_PUSH 0' _ "$ROOT" "$TMP/multi.env"
+check "settings: several keys in one write, other lines kept" bash -c '[ "$(cat "$1")" = "$(printf "# kept\nPERMIT_NETWORK=\"1\"\nREVIEWER=\"claude\"\nAUTO_PUSH=\"0\"")" ] && ! ls "$1".tmp.* >/dev/null 2>&1' _ "$TMP/multi.env"
 check "init: ~/dir is created under \$HOME, not as ./~" bash -c '[ -f "$1/fakehome/tilde-proj/docs/PLAN.md" ] && [ ! -e "$1/~" ]' _ "$TMP"
 check "commit contains only .gitignore and docs/PLAN.md" [ "$(git -C "$I" show --name-only --format= HEAD | sort | tr '\n' ' ')" = ".gitignore docs/PLAN.md " ]
-check "prints the start command" grep -q -- '--plan docs/PLAN.md --reviewer both' <<<"$OUT"
+check "prints the start command, without overriding the saved reviewer" bash -c 'grep -q -- "--plan docs/PLAN.md$" <<<"$1" && ! grep -q -- "--reviewer" <<<"$1"' _ "$OUT"
 check "help lists init" bash -c 'bash "$1" help | grep -q "^  init <dir>"' _ "$ROOT/pawl"
 cp "$I/docs/PLAN.md" "$TMP/plan.bak"
 bash "$ROOT/pawl" init "$I" "another idea" --template >/dev/null 2>&1; RC=$?

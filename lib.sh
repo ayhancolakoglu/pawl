@@ -129,18 +129,21 @@ ac_read_env_file() {
   done < "$file"
 }
 
-# ac_set_env_value <file> <KEY> <value>: sets KEY="value" in a settings file (creates it if needed),
-# replacing an existing KEY= line and keeping everything else (comments included).
+# ac_set_env_value <file> <KEY> <value> [<KEY> <value> ...]: sets KEY="value" in a settings file
+# (creates it if needed), replacing an existing KEY= line and keeping everything else (comments
+# included). Several keys go in with one rename, so nobody reads the file with only some of them.
 ac_set_env_value() {
-  local file="$1" key="$2" val="$3" tmp
+  local file="$1" tmp keys="" i
+  shift
   mkdir -p "$(dirname "$file")"
   tmp="$file.tmp.$$"
+  for ((i = 1; i < $#; i += 2)); do keys="$keys|${!i}"; done
   if [ -f "$file" ]; then
-    grep -v "^$key=" "$file" > "$tmp" || true
+    grep -Ev "^(${keys#|})=" "$file" > "$tmp" || true
   else
     : > "$tmp"
   fi
-  printf '%s="%s"\n' "$key" "$val" >> "$tmp"
+  while [ $# -ge 2 ]; do printf '%s="%s"\n' "$1" "$2" >> "$tmp"; shift 2; done
   if [ -f "$file" ]; then chmod --reference="$file" "$tmp" 2>/dev/null || chmod "$(ac_file_mode "$file")" "$tmp" 2>/dev/null || true; fi
   mv "$tmp" "$file"
 }

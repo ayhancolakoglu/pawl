@@ -67,11 +67,10 @@ ask_run_settings() {
     if a="$(ac_reviewer_canon "$a")"; then rv="$a"; break; fi
     echo "  Unknown reviewer. Use none, agy, codex, claude, or a list such as claude,codex."
   done
-  printf '  Push after checks and review pass, then wait for CI (never --force, never main)? [%s] ' "$([ "$push" = 1 ] && echo Y/n || echo y/N)"
+  printf '  Push after checks and review pass, then wait for CI where it can (never --force, never main)? [%s] ' "$([ "$push" = 1 ] && echo Y/n || echo y/N)"
   IFS= read -r a || a=""
   case "$a" in [yY]*) push=1 ;; [nN]*) push=0 ;; esac
-  ac_set_env_value "$f" REVIEWER "$rv"
-  ac_set_env_value "$f" AUTO_PUSH "$push"
+  ac_set_env_value "$f" REVIEWER "$rv" AUTO_PUSH "$push"
   echo "Saved in $f: reviewer $rv, auto-push $(onoff "$push")"
 }
 
@@ -230,5 +229,5 @@ Please follow these steps:
     return
   fi
   echo "Done. Start the autonomous run with:"
-  echo "  pawl start $(printf '%q' "$dir_arg") --plan docs/PLAN.md --reviewer both"
+  echo "  pawl start $(printf '%q' "$dir_arg") --plan docs/PLAN.md"
 }

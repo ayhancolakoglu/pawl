@@ -72,8 +72,8 @@ for d in "$STATE"/*/; do
   grep -E "${TS}Open prompt detected: " "$w" 2>/dev/null \
     | sed -E "s/${TS}Open prompt detected: //" | redact >> "$TMPD/unknown"
   # review.log also holds the reviewers' own stderr: only its status lines are read
-  # (a reviewer is named bare or with its label, such as "codex (ChatGPT)")
-  rev="$(grep -Eo "${TS}([a-z][a-z0-9_-]*( \\([A-Za-z]+\\))?: (failed \\(exit [0-9]+\\)|skipped|no VERDICT line)|review: not started)" "$d/review.log" 2>/dev/null \
+  # (a reviewer is named bare or with its label, such as "codex (ChatGPT)" or "claude (Claude Code review)")
+  rev="$(grep -Eo "${TS}([a-z][a-z0-9_-]*( \\([A-Za-z ]+\\))?: (failed \\(exit [0-9]+\\)|skipped|no VERDICT line)|review: not started)" "$d/review.log" 2>/dev/null \
          | sed -E "s/${TS}//")"
   reverr=0
   if [ -n "$rev" ]; then
