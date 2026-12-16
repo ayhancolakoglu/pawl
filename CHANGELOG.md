@@ -38,6 +38,27 @@
 - Secret files whose names git quotes (a quote, tab or newline in the path) are now filtered out of
   the reviewers' diff too; before, such a file reached the reviewer.
 
+## [0.7.1](https://github.com/ayhancolakoglu/pawl/compare/v0.7.0...v0.7.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **scripts:** read old runs' end state from pawl's own event lines ([#50](https://github.com/ayhancolakoglu/pawl/issues/50)) ([7387089](https://github.com/ayhancolakoglu/pawl/commit/7387089de626c2ec86df574aa3467c31975861a8))
+* **start:** choose Yes in Claude Code 2.1's folder trust dialog ([#51](https://github.com/ayhancolakoglu/pawl/issues/51)) ([69520e3](https://github.com/ayhancolakoglu/pawl/commit/69520e3682a897fc545315c9100b3c6838341515))
+* **tests:** keep a git hook's GIT_DIR away from the test repos ([#35](https://github.com/ayhancolakoglu/pawl/issues/35)) ([ee05e3f](https://github.com/ayhancolakoglu/pawl/commit/ee05e3f36c05fc502c548ef19d72946b851bd39c))
+* **watchdog:** never run two watchdogs for one run ([#43](https://github.com/ayhancolakoglu/pawl/issues/43)) ([a59739b](https://github.com/ayhancolakoglu/pawl/commit/a59739b853768fff7b1637cef41490393409ad76))
+* **watchdog:** review findings for the usage limit wake-up ([#48](https://github.com/ayhancolakoglu/pawl/issues/48)) ([e081723](https://github.com/ayhancolakoglu/pawl/commit/e081723ee487cfa3c1713b348ab6c5638af44dc2))
+* **watchdog:** wake the run after a usage limit, no silent wait ([#42](https://github.com/ayhancolakoglu/pawl/issues/42)) ([60145de](https://github.com/ayhancolakoglu/pawl/commit/60145decb00d01607d0733ff12c3696026ee3307))
+
+
+### Documentation
+
+* add the process review ([#41](https://github.com/ayhancolakoglu/pawl/issues/41)) ([adb56cd](https://github.com/ayhancolakoglu/pawl/commit/adb56cdd7016ef7674adbc1d6e353b7251649fe2))
+* add why and definition of done to AGENTS.md ([#37](https://github.com/ayhancolakoglu/pawl/issues/37)) ([1900488](https://github.com/ayhancolakoglu/pawl/commit/190048854df40983debc3d2a7383777cb8863479))
+* address review findings in dogfooding.md and the process review ([#49](https://github.com/ayhancolakoglu/pawl/issues/49)) ([d18ddcc](https://github.com/ayhancolakoglu/pawl/commit/d18ddcc99c89f2aa4d8e15f92880621de4060c78))
+* correct the roadmap status to 0.7.0 ([#38](https://github.com/ayhancolakoglu/pawl/issues/38)) ([36d64b4](https://github.com/ayhancolakoglu/pawl/commit/36d64b4ea1c12ca2ad1a19d71c93f21f191fef51))
+* describe dogfooding pawl with pawl and the run log analysis ([#40](https://github.com/ayhancolakoglu/pawl/issues/40)) ([b6c4ba7](https://github.com/ayhancolakoglu/pawl/commit/b6c4ba7b9a15093f1069649f8d28dd8e64baa6ba))
+
 ## [0.7.0](https://github.com/ayhancolakoglu/pawl/compare/v0.6.0...v0.7.0) (2026-12-14)
 
 ### Highlights
