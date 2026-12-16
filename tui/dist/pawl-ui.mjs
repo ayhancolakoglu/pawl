@@ -16440,7 +16440,7 @@ function stripAnsi2(s) {
 function looksLikePrompt(lines) {
   let tail = lines.slice(-15).map(stripAnsi2).join(`
 `);
-  return /Do you want to|Do you trust|one you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel|Esc to (close|dismiss|skip)/i.test(tail);
+  return /^claude exited \(exit \d+\)/m.test(tail) ? !1 : /Do you want to|Do you trust|one you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel|Esc to (close|dismiss|skip)/i.test(tail);
 }
 function clientsAttached(session) {
   let out = run("tmux", ["list-clients", "-t", sessionTarget(session), "-F", "#{client_name}"]);

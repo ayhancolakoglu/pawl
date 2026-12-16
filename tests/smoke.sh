@@ -7,7 +7,18 @@ set -uo pipefail
 while read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 TMP="$(mktemp -d /tmp/pawl-smoketest.XXXXXX)"
-trap 'rm -rf "$TMP"' EXIT
+# On exit, also end every tmux session this run started, even after a failed test
+smoke_cleanup() {
+  local sn cmd
+  while IFS= read -r sn; do
+    cmd="$(tmux list-panes -t "=$sn:" -F '#{pane_start_command}' 2>/dev/null)"
+    # its command names $TMP, or it is a test run with a state folder in this run's AC_HOME
+    case "$cmd" in *"$TMP"*) tmux kill-session -t "=$sn" 2>/dev/null; continue ;; esac
+    [ -d "$TMP/home/state/$sn" ] && tmux kill-session -t "=$sn" 2>/dev/null
+  done < <(tmux list-sessions -F '#{session_name}' 2>/dev/null)
+  rm -rf "$TMP"
+}
+trap smoke_cleanup EXIT
 export AC_HOME="$TMP/home"; mkdir -p "$AC_HOME/state" "$TMP/bin"
 # A Git identity for the commits the tests make (CI machines have none configured)
 # Do not wait long for Claude Code's trust question (stub claude never shows it, except in [13])
@@ -198,6 +209,16 @@ check "plan keeps the backticked docs/PLAN.md text" grep -q 'items in `docs/PLAN
 check "plan keeps the code fence" grep -q '^```bash$' "$I/docs/PLAN.md"
 check "plan has milestones M1-M4" bash -c 'for m in M1 M2 M3 M4; do grep -q -- "- \[ \] $m:" "$1" || exit 1; done' _ "$I/docs/PLAN.md"
 check "initial commit exists" bash -c 'git -C "$1" log --format=%s | grep -qx "Add initial project plan"' _ "$I"
+# a ~ path from the dashboard (/init ~/x) reaches pawl unexpanded: it means $HOME, not ./~
+( cd "$TMP" && HOME="$TMP/fakehome" bash "$ROOT/pawl" init '~/tilde-proj' "x" --template --no-commit >/dev/null 2>&1 )
+OUT2="$( cd "$TMP" && bash "$ROOT/pawl" init "das spiel dame" --template --no-commit 2>&1 )"; RC=$?
+check "init: an idea alone (spaces, no folder) is refused with a hint, no folder made" bash -c '[ "$1" -ne 0 ] && grep -q "looks like an idea, not a folder" <<<"$2" && [ ! -e "$3/das spiel dame" ]' _ "$RC" "$OUT2" "$TMP"
+NG="$TMP/nogit"; mkdir -p "$NG" "$TMP/bin-ng"
+printf '#!/bin/bash\nsleep 5\n' > "$TMP/bin-ng/claude"; chmod +x "$TMP/bin-ng/claude"   # never the real claude
+PATH="$TMP/bin-ng:$PATH" bash "$ROOT/pawl" start "$NG" --goal x --name nogit </dev/null >/dev/null 2>&1
+check "start: a folder without git becomes a repo on main with a first commit" bash -c '[ "$(git -C "$1" symbolic-ref --short HEAD)" = main ] && [ "$(git -C "$1" log --format=%s)" = "chore: init" ]' _ "$NG"
+bash "$ROOT/pawl" stop nogit >/dev/null 2>&1
+check "init: ~/dir is created under \$HOME, not as ./~" bash -c '[ -f "$1/fakehome/tilde-proj/docs/PLAN.md" ] && [ ! -e "$1/~" ]' _ "$TMP"
 check "commit contains only .gitignore and docs/PLAN.md" [ "$(git -C "$I" show --name-only --format= HEAD | sort | tr '\n' ' ')" = ".gitignore docs/PLAN.md " ]
 check "prints the start command" grep -q -- '--plan docs/PLAN.md --reviewer both' <<<"$OUT"
 check "help lists init" bash -c 'bash "$1" help | grep -q "^  init <dir>"' _ "$ROOT/pawl"
@@ -478,14 +499,30 @@ else
 fi
 
 echo "[13] Claude Code's workspace trust question, codex call"
+check "trust: finds Yes in the old dialog (Yes first, highlighted)" bash -c '. "$1/lib.sh"; [ "$(ac_trust_delta < "$1/tests/screens/access-workspace-trust.txt")" = 0 ]' _ "$ROOT"
+check "trust: finds Yes in the 2.1.x dialog (No first, highlighted)" bash -c '. "$1/lib.sh"; [ "$(ac_trust_delta < "$1/tests/screens/access-workspace-trust-2.1.txt")" = 1 ]' _ "$ROOT"
+check "trust: a screen without the dialog gives no answer" bash -c '. "$1/lib.sh"; [ "$(ac_trust_delta < "$1/tests/screens/continue.txt")" = x ]' _ "$ROOT"
 if command -v tmux >/dev/null 2>&1; then
   export NOTIFY_DRYRUN=1
   T13="$TMP/trustrepo"; mkdir -p "$T13"
   git -C "$T13" init -q -b feature; echo x > "$T13/a.txt"; git -C "$T13" add a.txt; git -C "$T13" commit -qm x
+  # Claude Code 2.1.x: "No, exit" is the highlighted answer, so a plain Enter ends Claude
   cat > "$TMP/bin/claude" <<EOF
 #!/bin/bash
-echo "Do you trust the files in this folder?"; echo " > 1. Yes, proceed"; echo "   2. No, exit"; echo "Enter to confirm · Esc to exit"
-read -r a; echo "TRUST-ANSWERED" > "$TMP/trust-answer.txt"; cat
+sel=0
+draw() { printf '\033[2J\033[H'; echo "Accessing workspace:"; echo; echo "Quick safety check: Is this a project you created or one you trust?"; echo
+  if [ "\$sel" = 0 ]; then echo " ❯ No, exit"; echo "   Yes, I trust this folder"; else echo "   No, exit"; echo " ❯ Yes, I trust this folder"; fi
+  echo; echo " enter to confirm · esc to cancel"; }
+draw; stty -icanon -echo min 1
+while :; do
+  c="\$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+  case "\$c" in
+    1b) k="\$(dd bs=2 count=1 2>/dev/null)"; case "\$k" in "[B") sel=1 ;; "[A") sel=0 ;; esac; draw ;;
+    0d|0a) stty sane
+      if [ "\$sel" = 1 ]; then echo "TRUST-ANSWERED" > "$TMP/trust-answer.txt"; printf '\033[2J\033[H'; echo "Claude is working"; exec sleep 300; fi
+      echo "Claude Code didn't start because this folder isn't trusted."; exit 1 ;;
+  esac
+done
 EOF
   chmod +x "$TMP/bin/claude"
   rm -f "$TMP/trust-answer.txt"
@@ -498,7 +535,19 @@ EOF
   for _ in 1 2 3 4 5; do [ -f "$TMP/trust-answer.txt" ] && break; sleep 1; done
   check "trust: --trust answers the question" [ -f "$TMP/trust-answer.txt" ]
   check "trust: logged" grep -q 'Workspace trust for .* accepted' "$AC_HOME/state/pawl-trust2/watchdog.log"
+  # a GIT_DIR in tmux's environment (from a git hook that started the tmux server) must not reach Claude
+  check "start: launch.sh drops GIT_DIR and GIT_WORK_TREE before Claude starts" bash -c 'u="$(grep "^unset .*local-env-vars" "$1")" && [ "$(cd "$2" && GIT_DIR=/elsewhere/.git GIT_WORK_TREE=/elsewhere bash -c "$u; git rev-parse --show-toplevel")" = "$(cd "$2" && pwd -P)" ]' _ "$AC_HOME/state/pawl-trust2/launch.sh" "$T13"
   bash "$ROOT/pawl" stop trust2 >/dev/null 2>&1
+  # an answer of "No" (Enter on the highlighted default) ends Claude: the run says so at once, with the reason
+  PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 WATCHDOG_INTERVAL=1 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/pawl" start "$T13" --goal x --name trust4 </dev/null >/dev/null 2>&1
+  tmux send-keys -t "=pawl-trust4:" Enter
+  for _ in 1 2 3 4 5 6 7 8; do [ -f "$AC_HOME/state/pawl-trust4/claude-exit" ] && break; sleep 1; done; sleep 1
+  check "trust: Claude ending at once is recorded as crashed, with the reason" grep -q '^crashed.*code 1: the folder is not trusted' "$AC_HOME/state/pawl-trust4/run-state"
+  check "trust: Claude's last screen is kept" grep -q "isn't trusted" "$AC_HOME/state/pawl-trust4/claude-last-screen.txt"
+  tmux send-keys -t "=pawl-trust4:" Down; sleep 3
+  check "trust: keys pressed after the end do not make the run 'working' again" grep -q '^crashed' "$AC_HOME/state/pawl-trust4/run-state"
+  check "trust: the watchdog says why Claude ended" grep -q 'Claude crashed (exit 1): the folder is not trusted' "$AC_HOME/state/pawl-trust4/watchdog.log"
+  bash "$ROOT/pawl" stop trust4 >/dev/null 2>&1
   mkdir -p "$TMP/cc"; printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}\n' "$(cd "$T13" && pwd -P)" > "$TMP/cc/.claude.json"
   OUT="$(PATH="$TMP/bin:$PATH" AC_TRUST_WAIT=8 CLAUDE_CONFIG_DIR="$TMP/cc" bash "$ROOT/pawl" start "$T13" --goal x --name trust3 </dev/null 2>&1)"
   check "trust: an already trusted folder is not waited for" bash -c '! grep -q "Claude Code asks" <<<"$1"' _ "$OUT"
@@ -789,7 +838,7 @@ OUT="$(bash -c '. "$1"; n=$(date +%s); e=$(ac_limit_epoch "resets at $(perl -e "
 check "usage limit: a clock time two hours ago means tomorrow" bash -c '[ "$1" -gt 75000 ]' _ "$OUT"
 check "usage limit: 'in 2h 30m' adds up" bash -c '. "$1"; n=1000000; [ "$(ac_limit_epoch "resets in 2h 30m" $n)" = $((n + 9000)) ]' _ "$ROOT/lib.sh"
 check "usage limit: the time zone on screen counts (UTC vs Asia/Tokyo is 9 h)" bash -c '. "$1"; n=$(date +%s); u=$(ac_limit_epoch "resets 5pm (UTC)" $n); t=$(ac_limit_epoch "resets 5pm (Asia/Tokyo)" $n); [ $(( ((u - t) % 86400 + 86400) % 86400 )) = 32400 ]' _ "$ROOT/lib.sh"
-OUT="$(bash -c '. "$1"; n=$(date +%s); d=$(perl -MPOSIX -e "print strftime(q(%b %d), localtime(time + 3 * 86400))"); txt=$(printf "Weekly limit reached - resets %s, 5pm\n" "$d" | ac_limit_reset); e=$(ac_limit_epoch "$txt" $n); echo $(( (e - n) / 3600 ))' _ "$ROOT/lib.sh")"
+OUT="$(bash -c '. "$1"; n=$(date +%s); d=$(LC_ALL=C perl -MPOSIX -e "print strftime(q(%b %d), localtime(time + 3 * 86400))"); txt=$(printf "Weekly limit reached - resets %s, 5pm\n" "$d" | ac_limit_reset); e=$(ac_limit_epoch "$txt" $n); echo $(( (e - n) / 3600 ))' _ "$ROOT/lib.sh")"
 check "usage limit: a date on screen ('Dec 20, 5pm') is that day" bash -c '[ "$1" -ge 48 ] && [ "$1" -le 96 ]' _ "$OUT"
 check "usage limit: no time on screen gives no reset time" bash -c '. "$1"; [ -z "$(ac_limit_epoch "" 1000)" ]' _ "$ROOT/lib.sh"
 N18="pawl-nh18"; mkdir -p "$AC_HOME/state/$N18"

@@ -59,6 +59,19 @@ trap 'wlog "Watchdog stopped (signal) - watchdog exiting"; exit 0' TERM INT
 wlog "Watchdog started for $SESS (interval ${WATCHDOG_INTERVAL}s, stall ${STALL_MINUTES} min, auto-dismiss $(onoff_ "${AUTO_DISMISS:-1}"))"
 state working
 
+# claude_ended: once, after launch.sh recorded Claude's exit: log it and say why it ended
+claude_ended() {
+  [ -f "$SDIR/claude-exit" ] && [ "$crash_sent" -eq 0 ] || return 0
+  crash_sent=1
+  local rc why
+  rc="$(cat "$SDIR/claude-exit")"; why="$(ac_exit_reason "$SDIR/claude-last-screen.txt")"
+  if [ "$rc" = "0" ]; then state ended "claude exited${why:+: $why}"; wlog "Claude exited (exit 0)${why:+: $why}"
+  else
+    state crashed "claude exited with code $rc${why:+: $why}"; wlog "Claude crashed (exit $rc)${why:+: $why}"
+    notify "pawl: crashed ($NAME)" "Claude Code exited with code $rc${why:+ ($why)}. The run has stopped. Start it again with: pawl start"
+  fi
+}
+
 # The question in a dialog: the first line of the last screen lines that looks like one
 question_of() { printf '%s\n' "$1" | tail -n 15 | grep -Ei '\?|Do you|Allow|permission|trust' | head -n 1 | sed 's/^[^A-Za-z]*//' | cut -c1-140; }
 
@@ -69,19 +82,14 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
   hash="$(printf '%s' "$pane" | ac_sha | cut -d' ' -f1)"
   if [ "$hash" != "$last_hash" ]; then
     last_hash="$hash"; same_since="$now"; stall_sent=0; q_sent=0
-    state working
+    [ -f "$SDIR/claude-exit" ] || state working   # keys pressed after Claude ended change the screen too
   fi
   idle=$((now - same_since))
 
   # 0) Claude exited (launch.sh records the exit code; the window stays 30 s)
-  if [ -f "$SDIR/claude-exit" ] && [ "$crash_sent" -eq 0 ]; then
-    crash_sent=1; rc="$(cat "$SDIR/claude-exit")"
-    if [ "$rc" = "0" ]; then state ended "claude exited"; wlog "Claude exited (exit 0)"
-    else
-      state crashed "claude exited with code $rc"; wlog "Claude crashed (exit $rc)"
-      notify "pawl: crashed ($NAME)" "Claude Code exited with code $rc. The run has stopped. Start it again with: pawl start"
-    fi
-  fi
+  claude_ended
+  # Claude has ended: its last screen stays up to 30 s, but nothing on it waits for an answer any more
+  if [ -f "$SDIR/claude-exit" ]; then sleep "$WATCHDOG_INTERVAL"; continue; fi
 
   # 1) Automatic continuation stopped -> send a continuation prompt
   #    (not after "pawl stop --after-milestone": then Claude should stop after this milestone)
@@ -183,6 +191,7 @@ while tmux has-session -t "=$SESS" 2>/dev/null; do
   for f in review.log watchdog.log watchdog.out; do ac_cap_log "$SDIR/$f"; done
   sleep "$WATCHDOG_INTERVAL"
 done
+claude_ended   # Claude can end and its window close between two looks
 wlog "tmux session ended - watchdog exiting"
 case "$(cut -f1 "$SDIR/run-state" 2>/dev/null)" in
   stopped) ;;

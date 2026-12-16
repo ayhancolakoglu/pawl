@@ -19,11 +19,20 @@ cmd_start() {
     esac
   done
   [ -n "$repo_arg" ] || repo_arg="."
+  repo_arg="$(ac_tilde "$repo_arg")"; [ -z "$plan" ] || plan="$(ac_tilde "$plan")"
   need tmux "Install it with: $(ac_pkg_hint tmux)"
   need claude "Install Claude Code: https://code.claude.com"
   local repo
   repo="$(cd "$repo_arg" 2>/dev/null && pwd -P)" || die "directory not found: $repo_arg"
-  git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$repo is not a Git repo."
+  if ! git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    # a new, empty project folder: make it a repo (a folder inside another repo is never reached here)
+    git -C "$repo" init -q -b main || die "$repo is not a Git repo, and git init failed there."
+    if git -C "$repo" commit -q --allow-empty -m "chore: init" >/dev/null 2>&1; then
+      echo "Git repo:  $repo (initialized, branch main, empty first commit)"
+    else
+      echo "Git repo:  $repo (initialized, branch main; no first commit: set git user.name and user.email)"
+    fi
+  fi
   if [ -n "$reviewer" ]; then
     reviewer="$(ac_reviewer_canon "$reviewer")" || die "--reviewer: use agy, codex, both, none or a list such as agy,codex"
     export AC_REVIEWER="$reviewer"
@@ -129,10 +138,14 @@ EOF
   {
     echo '#!/bin/bash'
     printf 'cd %q || exit 1\n' "$repo"
+    # A GIT_DIR (or GIT_WORK_TREE ...) in tmux's environment, left there by whatever started the tmux server
+    # (a git hook, for example), would point Claude's git at another repository
+    echo 'unset $(git rev-parse --local-env-vars 2>/dev/null) GIT_DIR GIT_WORK_TREE'
     printf 'export AC_HOME=%q AC_SESSION=%q AC_REPO=%q AC_STATE_DIR=%q AC_NOTES_DIR=%q\n' "$AC_HOME" "$s" "$repo" "$sd" "$sd/notes"
     if [ -n "${AC_REVIEWER:-}" ]; then printf 'export AC_REVIEWER=%q\n' "$AC_REVIEWER"; fi
     if [ -n "${AC_AUTO_PUSH:-}" ]; then printf 'export AC_AUTO_PUSH=%q\n' "$AC_AUTO_PUSH"; fi
     printf 'PERM=%q\n' "$PERMISSION_MODE"
+    printf 'PAWL_LIB=%q\n' "$HERE/lib.sh"
     cat <<'EOF'
 # Keep the machine awake: caffeinate (macOS), systemd-inhibit (Linux, if logind is reachable), else nothing.
 KEEP_AWAKE=()
@@ -147,6 +160,14 @@ fi
   --append-system-prompt "$(cat "$AC_STATE_DIR/rules.md")" \
   "$(cat "$AC_STATE_DIR/prompt.txt")"
 rc=$?
+# keep Claude's last screen (the window closes soon) and record the end now: the watchdog may look later.
+# claude-exit comes last, so the watchdog finds the screen once it sees the exit.
+( umask 077; tmux capture-pane -p -S -60 -t "${TMUX_PANE:-}" > "$AC_STATE_DIR/claude-last-screen.txt" 2>/dev/null ) || true
+. "$PAWL_LIB" 2>/dev/null && {
+  why="$(ac_exit_reason "$AC_STATE_DIR/claude-last-screen.txt")"
+  if [ "$rc" = 0 ]; then ac_set_run_state "$AC_STATE_DIR" ended "claude exited${why:+: $why}"
+  else ac_set_run_state "$AC_STATE_DIR" crashed "claude exited with code $rc${why:+: $why}"; fi
+}
 echo "$rc" > "$AC_STATE_DIR/claude-exit"
 echo "claude exited (exit $rc). This window closes in 30 s."
 sleep 30
@@ -217,22 +238,42 @@ handle_trust() {
   done
   [ -n "$pane" ] || return 0
   if [ "$flag" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
-    echo "Claude Code asks whether to trust $root (first run in this folder):"
-    printf '%s\n' "$pane" | grep -v '^[[:space:]]*$' | tail -n 20 | sed 's/^/  | /'
-    printf 'Trust this folder in Claude Code and start the run? [y/N] '
+    echo "Claude Code asks whether to trust $root (first run in this folder). Its question:"
+    # shown without Claude's cursor mark: this is only a preview, the answer is typed below
+    printf '%s\n' "$pane" | grep -v '^[[:space:]]*$' | tail -n 20 | sed -E 's/^[[:space:]]*(❯|>)[[:space:]]/  /; s/^/  | /'
+    echo "pawl answers it for you: y chooses \"Yes, I trust this folder\", n leaves it open."
+    printf 'Type y or n, then Enter [y/N]: '
     IFS= read -r ans || ans=""
     case "$ans" in y|Y|yes|YES) flag=1 ;; esac
   fi
   if [ "$flag" -eq 1 ]; then
-    tmux send-keys -t "=$s:" Enter
-    printf '%s %s\n' "$(ac_now)" "Workspace trust for $root accepted at start" >> "$sd/watchdog.log"
-    echo "Trusted $root in Claude Code (Claude Code remembers this for the folder)."
+    if ac_trust_accept "=$s:" && trust_took "$s" "$sd"; then
+      printf '%s %s\n' "$(ac_now)" "Workspace trust for $root accepted at start" >> "$sd/watchdog.log"
+      echo "Trusted $root in Claude Code (Claude Code remembers this for the folder)."
+    else
+      printf '%s %s\n' "$(ac_now)" "Workspace trust for $root could not be answered with yes" >> "$sd/watchdog.log"
+      echo "Could not answer Claude Code's trust question with yes for $root."
+      echo "      Answer it yourself: pawl ui $s (choose Yes with the arrow keys, then Enter), or pawl attach $s"
+    fi
   else
     printf '%s %s\n' "$(ac_now)" "Waiting for the workspace trust question in Claude" >> "$sd/watchdog.log"
     echo "Note: Claude Code asks whether to trust $root, and the run waits until it is answered."
-    echo "      Answer it in the dashboard (Enter on an empty line accepts) or with: pawl attach $s"
+    echo "      Answer it in the dashboard (choose Yes with the arrow keys, then Enter) or with: pawl attach $s"
     echo "      Next time: pawl start ... --trust accepts it for you."
   fi
+}
+
+# trust_took <session> <state-dir>: after answering the trust dialog, true once it is gone and Claude
+# still runs (a "No" ends Claude at once and launch.sh writes claude-exit)
+trust_took() {
+  local _ pane
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 1
+    [ -f "$2/claude-exit" ] && return 1
+    pane="$(tmux capture-pane -p -t "=$1:" 2>/dev/null)" || return 1
+    grep -Eiq 'Do you trust|trust (the files in )?this folder' <<<"$pane" || return 0
+  done
+  return 1
 }
 
 # leave_key <session>: Ctrl+Q leaves a run's tmux session (back to the dashboard or the shell), and its

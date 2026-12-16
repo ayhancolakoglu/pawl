@@ -413,6 +413,8 @@ export function stripAnsi(s: string): string {
 // Same patterns as watchdog.sh: an open question or approval prompt in the last lines.
 export function looksLikePrompt(lines: string[]): boolean {
 	const tail = lines.slice(-15).map(stripAnsi).join('\n');
+	// After Claude ended, its last dialog can still be on screen: nothing is waiting for an answer then
+	if (/^claude exited \(exit \d+\)/m.test(tail)) return false;
 	return /Do you want to|Do you trust|one you trust|\(y\/n\)|\[Y\/n\]|Enter to confirm|Esc to cancel|Esc to (close|dismiss|skip)/i.test(tail);
 }
 

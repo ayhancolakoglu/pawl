@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **`pawl start --trust` and "y" at the trust question work with Claude Code 2.1**: pawl pressed Enter,
+  but Claude Code 2.1 highlights "No, exit", so Claude ended and the log still said "accepted". pawl now
+  moves to "Yes, I trust this folder", checks that Claude goes on, and says so if it does not.
+- **A Claude Code that ends right away shows as crashed, with the reason**: the run no longer stays
+  "working" or "waiting for input?" (the dashboard sent keys to the closed Claude), the watchdog notifies
+  even when the window closed before it looked, and Claude's last screen is kept in the run's state folder.
+- **A run's git always works in its own repository**: a `GIT_DIR` or `GIT_WORK_TREE` left in tmux's
+  environment (for example by a git hook that started the tmux server) is dropped before Claude starts.
+  The trust question at `pawl start` now says plainly that you type y or n.
+- **`~` in paths works from the dashboard**: `/init ~/Projects/x` created `./~/Projects/x`; `pawl init`
+  and `pawl start` now read `~` and `~/...` as your home folder.
+- **`pawl start` in a new, empty folder**: a folder that is not a Git repo yet is made one (branch `main`,
+  an empty first commit `chore: init`) instead of stopping with "is not a Git repo".
+- **`pawl init "an idea"` without a folder** no longer creates a folder named after the idea: it says to
+  give the folder first (`pawl init <folder> "an idea"`).
 - Development: trial of CodeRabbit as an extra AI reviewer on pull requests (`.coderabbit.yaml`). It only
   comments, reviews against the rules in AGENTS.md, skips release PRs and is not a required check.
 - Development: `tests/smoke.sh` and `tests/tooling.sh` ignore the `GIT_DIR` that git hands a hook. Run as

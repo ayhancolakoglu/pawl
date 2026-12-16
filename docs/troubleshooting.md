@@ -10,6 +10,8 @@ Claude Code asks once per folder. Until someone answers, the run does nothing.
 - Start with `--trust` if you know the folder: `pawl start --trust ...`.
 - Or answer it in the dashboard (`pawl ui`): with the input line empty, `↑`/`↓` choose, `Enter` confirms.
 - pawl never answers it silently and never writes `~/.claude.json`.
+- The dashboard shows "crashed (... the folder is not trusted in Claude Code)": "No, exit" was chosen
+  and Claude ended. Start again and choose "Yes, I trust this folder" (or use `--trust`).
 
 If Claude Code exits right away with "start again ... without --add-dir", you are on pawl older than
 0.4: update (`pawl version` prints the command for your install).
