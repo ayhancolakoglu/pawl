@@ -840,6 +840,7 @@ check "usage limit: 'in 2h 30m' adds up" bash -c '. "$1"; n=1000000; [ "$(ac_lim
 check "usage limit: the time zone on screen counts (UTC vs Asia/Tokyo is 9 h)" bash -c '. "$1"; n=$(date +%s); u=$(ac_limit_epoch "resets 5pm (UTC)" $n); t=$(ac_limit_epoch "resets 5pm (Asia/Tokyo)" $n); [ $(( ((u - t) % 86400 + 86400) % 86400 )) = 32400 ]' _ "$ROOT/lib.sh"
 OUT="$(bash -c '. "$1"; n=$(date +%s); d=$(LC_ALL=C perl -MPOSIX -e "print strftime(q(%b %d), localtime(time + 3 * 86400))"); txt=$(printf "Weekly limit reached - resets %s, 5pm\n" "$d" | ac_limit_reset); e=$(ac_limit_epoch "$txt" $n); echo $(( (e - n) / 3600 ))' _ "$ROOT/lib.sh")"
 check "usage limit: a date on screen ('Dec 20, 5pm') is that day" bash -c '[ "$1" -ge 48 ] && [ "$1" -le 96 ]' _ "$OUT"
+check "usage limit: a clock time after a DST change is still that clock time" bash -c '. "$1"; n=$(TZ=Europe/Berlin perl -MPOSIX -e "print mktime(0, 0, 19, 24, 9, 126, 0, 0, -1)"); e=$(TZ=Europe/Berlin ac_limit_epoch "resets at 5pm" "$n"); [ "$(TZ=Europe/Berlin perl -MPOSIX -e "print strftime(q(%d %H:%M), localtime(\$ARGV[0]))" "$e")" = "25 17:00" ]' _ "$ROOT/lib.sh"
 check "usage limit: no time on screen gives no reset time" bash -c '. "$1"; [ -z "$(ac_limit_epoch "" 1000)" ]' _ "$ROOT/lib.sh"
 N18="pawl-nh18"; mkdir -p "$AC_HOME/state/$N18"
 printf '{"message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"}' | NOTIFY_DRYRUN=1 AC_SESSION="$N18" bash "$ROOT/notify-hook.sh"
@@ -871,6 +872,11 @@ if command -v tmux >/dev/null 2>&1; then
   wd18limit pawl-wd18f $'Claude usage limit reached.\n' AC_LIMIT_FALLBACK=2
   check "usage limit without a reset time: continuation prompt after the fixed wait" bash -c 'grep -q "continue working" "$1/typed.txt" && grep -q "Usage limit should be over" "$1/watchdog.log"' _ "$AC_HOME/state/pawl-wd18f"
   check "usage limit: after the prompt the stall alarm is armed again (fires with STALL_MINUTES=0)" awk '/Usage limit should be over/{f=1} f&&/No screen change/{ok=1} END{exit !ok}' "$AC_HOME/state/pawl-wd18f/watchdog.log"
+  wd18limit pawl-wd18k $'Claude usage limit reached.\n' AC_LIMIT_FALLBACK=08
+  check "usage limit: a value with a leading zero (08) is read as decimal, the watchdog keeps running" grep -q "checking again at" "$AC_HOME/state/pawl-wd18k/watchdog.log"
+  mkdir -p "$AC_HOME/state/pawl-wd18l"; : > "$AC_HOME/state/pawl-wd18l/stop-requested"
+  wd18limit pawl-wd18l $'Claude usage limit reached.\n' AC_LIMIT_FALLBACK=2
+  check "usage limit: no continuation prompt while a stop after the milestone is pending" bash -c 'grep -q "a stop after this milestone is pending" "$1/watchdog.log" && [ ! -s "$1/typed.txt" ]' _ "$AC_HOME/state/pawl-wd18l"
   wd18limit pawl-wd18i $'Claude usage limit reached.\n' AC_LIMIT_FALLBACK=soon AC_LIMIT_BUFFER=2m
   check "usage limit: bad AC_LIMIT_* values fall back to the defaults, the watchdog keeps running" bash -c 'grep -q "checking again at" "$1/watchdog.log" && ! grep -q "continuation prompt sent" "$1/watchdog.log" && [ ! -s "$1/typed.txt" ]' _ "$AC_HOME/state/pawl-wd18i"
   d18="$AC_HOME/state/pawl-wd18j"; mkdir -p "$d18"; tmux kill-session -t =pawl-wd18j 2>/dev/null
