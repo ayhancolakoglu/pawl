@@ -16703,9 +16703,9 @@ var REVIEWER_HINTS = [
   },
   {
     name: "init",
-    args: '<dir> ["idea"] [--template]',
-    summary: "Set up a new project and plan it with Claude (runs in the full terminal)",
-    run: (args2) => args2[0] ? { kind: "run", args: ["init", ...args2] } : { kind: "flash", text: 'Usage: /init <dir> ["idea"] [--template]', tone: "warn" }
+    args: '<dir> ["idea"] [--template] [--start|--no-start]',
+    summary: "Set up a new project, plan it with Claude, then start the run (asks; runs in the full terminal)",
+    run: (args2) => args2[0] ? { kind: "run", args: ["init", ...args2] } : { kind: "flash", text: 'Usage: /init <dir> ["idea"] [--template] [--start|--no-start]', tone: "warn" }
   },
   {
     name: "doctor",
@@ -17326,7 +17326,8 @@ function SessionPicker({ onExit }) {
 }
 
 // src/main.tsx
-import { existsSync as existsSync3, readFileSync as readFileSync3 } from "node:fs";
+import { existsSync as existsSync3, mkdtempSync, readFileSync as readFileSync3, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join as join3 } from "node:path";
 var import_jsx_runtime7 = __toESM(require_jsx_runtime(), 1), VERSION = (() => {
   try {
@@ -17443,8 +17444,14 @@ async function interactive(args2) {
       continue;
     }
     if (giveBackSizes(), n.kind === "run") {
-      let cli2 = process.env.AC_CLI;
-      cli2 && spawnSync2("bash", [cli2, ...n.args], { stdio: "inherit" }), process.stdout.write(`
+      let cli2 = process.env.AC_CLI, dir = mkdtempSync(join3(tmpdir(), "pawl-ui-")), openFile = join3(dir, "open");
+      cli2 && spawnSync2("bash", [cli2, ...n.args], { stdio: "inherit", env: { ...process.env, AC_UI_OPEN: openFile } });
+      let started = existsSync3(openFile) ? readFileSync3(openFile, "utf8").trim() : "";
+      if (rmSync(dir, { recursive: !0, force: !0 }), started) {
+        session = started, tab2 = "claude";
+        continue;
+      }
+      process.stdout.write(`
 Press Enter to go back to the dashboard\u2026 `), spawnSync2("bash", ["-c", "read -r _"], { stdio: "inherit" }), session = n.session;
       continue;
     }

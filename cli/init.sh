@@ -51,15 +51,20 @@ EOF
 }
 
 # init_usage_error <message>: a wrong call of pawl init, with the usage line
-init_usage_error() { echo "pawl init: $1" >&2; echo "Usage: pawl init <dir> [\"idea\"] [--template] [--no-commit] [--force]" >&2; exit 64; }
+init_usage_error() { echo "pawl init: $1" >&2; echo "Usage: pawl init <dir> [\"idea\"] [--template] [--no-commit] [--force] [--start|--no-start]" >&2; exit 64; }
 
 cmd_init() {
-  local dir_arg="" idea="" template=0 nocommit=0 force=0
+  local dir_arg="" idea="" template=0 nocommit=0 force=0 start=""
+  # where the dashboard reads the run to open: only for the start below, never for the planning session
+  local ui_open="${AC_UI_OPEN:-}"
+  unset AC_UI_OPEN
   while [ $# -gt 0 ]; do
     case "$1" in
       --template) template=1 ;;
       --no-commit) nocommit=1 ;;
       --force) force=1 ;;
+      --start) start=1 ;;
+      --no-start) start=0 ;;
       -h|--help) help_for init; return 0 ;;
       --*) init_usage_error "unknown option: $1" ;;
       *)
@@ -178,6 +183,27 @@ Please follow these steps:
 
   if [ -t 0 ] && [ -t 1 ]; then echo; ask_permissions "$(cd "$dir" && pwd -P)"; fi
   echo
+  # right after planning, the run can start at once (asked in a terminal, --start / --no-start to decide up front)
+  if [ "$start" != 0 ]; then
+    local rv push
+    rv="$( (ac_load_repo_env "$dir"; ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER") )"
+    push="$( (ac_load_repo_env "$dir"; onoff "$AUTO_PUSH") )"
+    echo "Run settings: reviewer $rv, auto-push $push (change them first: pawl set reviewer agy,codex --repo $(printf '%q' "$dir"))"
+  fi
+  if [ -z "$start" ]; then
+    start=0
+    if [ -t 0 ] && [ -t 1 ]; then
+      local ans=""
+      printf 'Start the autonomous run now? [Y/n] '
+      IFS= read -r ans || ans="n"
+      case "$ans" in ""|y|Y|yes|YES) start=1 ;; esac
+    fi
+  fi
+  if [ "$start" -eq 1 ]; then
+    echo
+    ( if [ -n "$ui_open" ]; then export AC_UI_OPEN="$ui_open"; fi; cmd_start "$dir" --plan docs/PLAN.md )
+    return
+  fi
   echo "Done. Start the autonomous run with:"
   echo "  pawl start $(printf '%q' "$dir_arg") --plan docs/PLAN.md --reviewer both"
 }

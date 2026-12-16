@@ -46,7 +46,7 @@ One terminal for the whole run, built with [Ink](https://github.com/vadimdemedes
 | `/attach` | Attach to the tmux session (`Ctrl+Q` comes back to the dashboard) |
 | `/tab checks` | Show a tab (`claude`, `checks`, `review`, `push`, `watchdog`, `notes`) |
 | `/start [repo] --plan docs/PLAN.md` | Start a run (same options as `pawl start`) and open it |
-| `/init <dir> ["idea"]` | Set up and plan a new project (in the full terminal, then back) |
+| `/init <dir> ["idea"]` | Set up and plan a new project (in the full terminal); if you start the run when asked, the dashboard opens it, otherwise you come back |
 | `/status` · `/settings` · `/doctor` | The output of `pawl status`, `config`, `doctor` |
 | `/sessions` · `/open <name>` | Pick or open another run |
 | `/help [command]` · `/quit` | Help; leave the dashboard (the run keeps going) |

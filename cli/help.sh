@@ -45,14 +45,17 @@ EOF
 help_for() { # <command>: detailed help for one command
   case "$1" in
     init) cat <<'EOF'
-Usage: pawl init <dir> ["short idea"] [--template] [--no-commit] [--force]
+Usage: pawl init <dir> ["short idea"] [--template] [--no-commit] [--force] [--start|--no-start]
 
 Prepares a new project: creates <dir> and docs/, runs git init -b main if needed, adds a neutral
 .gitignore (never overwrites an existing one) and creates docs/PLAN.md via a short interactive
-planning interview with Claude Code (you answer its questions).
+planning interview with Claude Code (you answer its questions). In a terminal it then asks whether
+to start the autonomous run on docs/PLAN.md right away (from the dashboard, the run then opens there).
   --template    write an offline plan template instead of asking Claude
   --no-commit   do not commit .gitignore and docs/PLAN.md
   --force       overwrite an existing docs/PLAN.md
+  --start       start the run right away without asking
+  --no-start    do not start or ask, only print the start command
 EOF
     ;;
     start) cat <<'EOF'
