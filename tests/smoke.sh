@@ -219,11 +219,17 @@ PATH="$TMP/bin-ng:$PATH" bash "$ROOT/pawl" start "$NG" --goal x --name nogit </d
 check "start: a folder without git becomes a repo on main with a first commit" bash -c '[ "$(git -C "$1" symbolic-ref --short HEAD)" = main ] && [ "$(git -C "$1" log --format=%s)" = "chore: init" ]' _ "$NG"
 bash "$ROOT/pawl" stop nogit >/dev/null 2>&1
 # init --start: the run starts right after the plan, and the dashboard learns its name (AC_UI_OPEN)
-SN="$TMP/startnow"
+SNN="startnow$$"; SN="$TMP/$SNN"
 OUT2="$( cd "$TMP" && PATH="$TMP/bin-ng:$PATH" AC_UI_OPEN="$TMP/ui-open" bash "$ROOT/pawl" init "$SN" "x" --template --start </dev/null 2>&1 )"
-check "init --start: the run starts on docs/PLAN.md right after the plan" bash -c 'grep -q "^Started: pawl-startnow" <<<"$1" && tmux has-session -t =pawl-startnow' _ "$OUT2"
-check "init --start: the started run is handed to the dashboard to open" bash -c '[ "$(cat "$1")" = pawl-startnow ]' _ "$TMP/ui-open"
-bash "$ROOT/pawl" stop startnow >/dev/null 2>&1
+check "init --start: the run starts on docs/PLAN.md right after the plan" bash -c 'grep -q "^Started: pawl-$2 " <<<"$1" && tmux has-session -t "=pawl-$2"' _ "$OUT2" "$SNN"
+check "init --start: the started run is handed to the dashboard to open" bash -c '[ "$(cat "$1")" = "pawl-$2" ]' _ "$TMP/ui-open" "$SNN"
+check "init --start: says which reviewers and auto-push the run gets" grep -q "^Run settings: reviewer none, auto-push off" <<<"$OUT2"
+bash "$ROOT/pawl" stop "pawl-$SNN" >/dev/null 2>&1
+# the planning session (Claude Code and anything it runs) never sees where the dashboard reads the run
+printf '#!/bin/bash\nprintf "%%s" "${AC_UI_OPEN:-unset}" > "%s/plan-env.txt"; mkdir -p docs; echo "# Plan" > docs/PLAN.md\n' "$TMP" > "$TMP/bin-ng/claude"
+( cd "$TMP" && PATH="$TMP/bin-ng:$PATH" AC_UI_OPEN="$TMP/ui-open2" bash "$ROOT/pawl" init "$TMP/planenv" "x" --no-start </dev/null >/dev/null 2>&1 )
+check "init: the planning session does not get AC_UI_OPEN, and --no-start hands nothing over" bash -c '[ "$(cat "$1")" = unset ] && [ ! -e "$2" ]' _ "$TMP/plan-env.txt" "$TMP/ui-open2"
+printf '#!/bin/bash\nsleep 5\n' > "$TMP/bin-ng/claude"
 OUT2="$( cd "$TMP" && PATH="$TMP/bin-ng:$PATH" bash "$ROOT/pawl" init "$TMP/nostart" "x" --template </dev/null 2>&1 )"
 check "init without a terminal starts nothing and prints the start command" bash -c 'grep -q "pawl start .*--plan docs/PLAN.md" <<<"$1" && ! grep -q "^Started:" <<<"$1" && ! tmux has-session -t =pawl-nostart 2>/dev/null' _ "$OUT2"
 check "init: ~/dir is created under \$HOME, not as ./~" bash -c '[ -f "$1/fakehome/tilde-proj/docs/PLAN.md" ] && [ ! -e "$1/~" ]' _ "$TMP"
