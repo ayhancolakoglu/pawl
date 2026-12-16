@@ -190,6 +190,8 @@ EOF
   ( ac_update_refresh >/dev/null 2>&1 & ) 2>/dev/null || true
   bash "$HERE/notify.sh" "pawl started" "$s: $(basename "$repo")" || true
   echo "Started: $s  (repo: $repo)"
+  # the dashboard ran this through /init: tell it which run to open next
+  if [ -n "${AC_UI_OPEN:-}" ]; then printf '%s\n' "$s" > "$AC_UI_OPEN" 2>/dev/null || true; fi
   echo "  Goal:      /goal $goal_text"
   echo "  Reviewer:  $(ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo "$REVIEWER")   Auto-push: $(push_state "$AUTO_PUSH" "$repo")   Mode: $PERMISSION_MODE"
   echo "  Watch:     pawl ui $s      (or: pawl attach $s, leave with Ctrl+Q)"

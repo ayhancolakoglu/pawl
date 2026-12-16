@@ -11,7 +11,8 @@ import { fittedSessions, type ExitAction } from './exit.js';
 import { SessionPicker } from './SessionPicker.js';
 import { TABS, type TabId } from './ui/tabs.js';
 import { useTermSize } from './useTermSize.js';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execute } from './commands.js';
 import { STATE_ROOT, setPawlVersion, listSessions, loadMeta, readStatus, releaseClaudeSize, sessionOf, sessionTarget, tmuxSessions } from './state.js';
@@ -183,8 +184,18 @@ async function interactive(args: Args) {
 		giveBackSizes();
 		if (n.kind === 'run') {
 			// an interactive CLI command (e.g. /init with its planning session) in the full terminal
+			// a run started by it (/init, then "start now?") is written to AC_UI_OPEN and opened right away
 			const cli = process.env.AC_CLI;
-			if (cli) spawnSync('bash', [cli, ...n.args], { stdio: 'inherit' });
+			const dir = mkdtempSync(join(tmpdir(), 'pawl-ui-'));
+			const openFile = join(dir, 'open');
+			if (cli) spawnSync('bash', [cli, ...n.args], { stdio: 'inherit', env: { ...process.env, AC_UI_OPEN: openFile } });
+			const started = existsSync(openFile) ? readFileSync(openFile, 'utf8').trim() : '';
+			rmSync(dir, { recursive: true, force: true });
+			if (started) {
+				session = started;
+				tab = 'claude';
+				continue;
+			}
 			process.stdout.write('\nPress Enter to go back to the dashboard… ');
 			spawnSync('bash', ['-c', 'read -r _'], { stdio: 'inherit' });
 			session = n.session;

@@ -349,9 +349,9 @@ export const COMMANDS: Command[] = [
 	},
 	{
 		name: 'init',
-		args: '<dir> ["idea"] [--template]',
-		summary: 'Set up a new project and plan it with Claude (runs in the full terminal)',
-		run: args => (args[0] ? { kind: 'run', args: ['init', ...args] } : { kind: 'flash', text: 'Usage: /init <dir> ["idea"] [--template]', tone: 'warn' }),
+		args: '<dir> ["idea"] [--template] [--start|--no-start]',
+		summary: 'Set up a new project, plan it with Claude, then start the run (asks; runs in the full terminal)',
+		run: args => (args[0] ? { kind: 'run', args: ['init', ...args] } : { kind: 'flash', text: 'Usage: /init <dir> ["idea"] [--template] [--start|--no-start]', tone: 'warn' }),
 	},
 	{
 		name: 'doctor',
