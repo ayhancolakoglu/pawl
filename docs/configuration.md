@@ -7,7 +7,7 @@ File `~/.pawl/config.env` (template: [`config.env.example`](../config.env.exampl
 | Variable | Default | Meaning |
 |---|---|---|
 | `NTFY_TOPIC` | random | ntfy topic; empty = desktop notifications only |
-| `REVIEWER` | `none` | `none`, `agy`, `codex`, `both`, or an ordered list such as `codex,agy` |
+| `REVIEWER` | `none` | `none`, `agy`, `codex`, `claude`, `both`, or an ordered list such as `claude,codex` |
 | `AUTO_PUSH` | `0` | `1` = `git push` + `gh run watch` after a passing check |
 | `WATCHDOG_INTERVAL` | 120 | Seconds between watchdog checks |
 | `STALL_MINUTES` | 25 | Minutes without a screen change before a notification is sent |
@@ -94,11 +94,12 @@ or `/allow list` and `/allow` in the dashboard. A later change to the same file 
 
 ## Reviewers (optional)
 
-`REVIEWER=agy|codex|both` or an ordered list such as `codex,agy` (or `--reviewer`, `pawl set reviewer`, `/reviewer` in the dashboard). After a passing check, the reviewer receives the Git diff, replies briefly in English and ends with `VERDICT: OK` or `VERDICT: ISSUES`. On `ISSUES`, Claude gets the findings back (at most `MAX_REVIEW_BLOCKS` times). Result: `state/<session>/review.md`.
+`REVIEWER=agy|codex|claude|both` or an ordered list such as `claude,codex` (or `--reviewer`, `pawl set reviewer`, `/reviewer` in the dashboard). After a passing check, the reviewer receives the Git diff, replies briefly in English and ends with `VERDICT: OK` or `VERDICT: ISSUES`. On `ISSUES`, Claude gets the findings back (at most `MAX_REVIEW_BLOCKS` times). Result: `state/<session>/review.md`.
 
 - `both` = `agy,codex`. Several reviewers run **in parallel**, each in its own temp folder, and are reported in the list's order. If one of them is not installed or not logged in, it is **skipped** (noted in the log/review) as long as the other one gave a verdict. Run `codex login` once.
 - A reviewer that fails (timeout, error, empty answer, or no `VERDICT:` line) never counts as "no issues": `review.sh` exits with 3, the notification says "Reviewer FAILED - changes not reviewed", the next stop tries again, and `AUTO_PUSH` does not push. The last `VERDICT:` line in the answer counts.
-- Reviewers run in an **empty temp folder** (no access to the repo, `agy --mode plan -p`, `codex exec --sandbox read-only -c approval_policy=never`); both work without a terminal and only see the diff; files matching the same forbidden-file rules as `verify.sh` (defaults plus per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`) are filtered out.
+- `claude` is a code review by a separate, headless Claude Code (`claude -p` with no tools, no settings, hooks or MCP servers, nothing saved), not by the run's own session. It uses your Claude login.
+- Reviewers run in an **empty temp folder** (no access to the repo, `agy --mode plan -p`, `codex exec --sandbox read-only -c approval_policy=never`, `claude -p --tools ""`); all of them work without a terminal and only see the diff; files matching the same forbidden-file rules as `verify.sh` (defaults plus per-repo `FORBIDDEN_REGEX`/`ALLOW_REGEX`) are filtered out.
 
 ## Push notifications (ntfy)
 

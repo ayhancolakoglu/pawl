@@ -24,7 +24,7 @@ Watch
   attach [name]             Attach to the tmux session (leave: Ctrl+Q)
 
 Settings
-  set reviewer [SLOT] NAME  Reviewers: agy, codex, a list (agy,codex), both or none; SLOT 1/2 sets one slot
+  set reviewer [SLOT] NAME  Reviewers: agy, codex, claude, a list (agy,codex), both or none; SLOT 1/2 sets one slot
   set auto-push on|off      Push (never --force, never main/master) + wait for CI after checks and review
        [--session NAME | --repo DIR | --global] [--run-only]
   config [--check [repo]]   Show the settings files and their values, or check them for mistakes
@@ -65,7 +65,7 @@ Starts Claude Code in a tmux session (pawl-<folder>) with the Stop hook (checks,
 watchdog. repo defaults to the current folder. At least --plan or --goal is required.
   --plan FILE       work through this plan (relative to the repo), e.g. docs/PLAN.md
   --goal "text"     the goal for /goal (with --plan: added to it)
-  --reviewer LIST   agy | codex | both | none | an ordered list such as codex,agy
+  --reviewer LIST   agy | codex | claude | both | none | an ordered list such as codex,agy
   --push            push after checks and review pass, then wait for CI (never --force, never main/master)
   --name NAME       session name instead of the folder name
   --trust           answer Claude Code's "Do you trust the files in this folder?" with yes if it asks
@@ -96,7 +96,7 @@ EOF
 Usage: pawl set <setting> <value...> [--session NAME | --repo DIR | --global] [--run-only]
 
 Settings:
-  reviewer NAME|LIST        agy, codex, both, none, or an ordered list: agy,codex  codex,agy
+  reviewer NAME|LIST        agy, codex, claude, both, none, or an ordered list: agy,codex  claude,codex
   reviewer SLOT NAME|none   set or clear one slot: "reviewer 1 agy", "reviewer 2 codex", "reviewer 2 none"
   auto-push on|off
 

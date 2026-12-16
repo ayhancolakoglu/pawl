@@ -80,7 +80,7 @@ export function tabLines(tab: TabId, meta: SessionMeta, status: Status): { lines
 		case 'checks':
 			return { lines: split(readText(f.verify)), empty: 'No check has run yet. verify.sh runs every time Claude stops.' };
 		case 'review': {
-			if (meta.reviewer === 'none') return { lines: [], empty: 'No second reviewer for this run (--reviewer agy|codex|both).' };
+			if (meta.reviewer === 'none') return { lines: [], empty: 'No second reviewer for this run (--reviewer agy|codex|claude|both).' };
 			const md = split(readText(f.reviewMd));
 			const log = split(readText(f.reviewLog, 64 * 1024)).slice(-20);
 			const lines = [...md];

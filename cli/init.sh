@@ -50,6 +50,31 @@ $idea
 EOF
 }
 
+# ask_run_settings <repo>: asks for the reviewers and auto-push of the runs in <repo> (Enter keeps the
+# value in brackets) and saves them as the repo's defaults in ~/.pawl/repos/<folder>.env.
+ask_run_settings() {
+  local repo="$1" f a rv push
+  f="$(ac_repo_env_file "$repo")"
+  rv="$( (ac_load_repo_env "$repo"; ac_reviewer_canon "$REVIEWER" 2>/dev/null || echo none) )"
+  push="$( (ac_load_repo_env "$repo"; echo "${AUTO_PUSH:-0}") )"
+  echo "Review and push for runs in $(basename "$repo"):"
+  echo "  A second reviewer checks the diff after each step: none, agy (Gemini), codex (ChatGPT),"
+  echo "  claude (a separate code review by Claude Code), or a list such as claude,codex."
+  while :; do
+    printf '  Reviewer [%s] ' "$rv"
+    IFS= read -r a || a=""
+    [ -n "$a" ] || break
+    if a="$(ac_reviewer_canon "$a")"; then rv="$a"; break; fi
+    echo "  Unknown reviewer. Use none, agy, codex, claude, or a list such as claude,codex."
+  done
+  printf '  Push after checks and review pass, then wait for CI (never --force, never main)? [%s] ' "$([ "$push" = 1 ] && echo Y/n || echo y/N)"
+  IFS= read -r a || a=""
+  case "$a" in [yY]*) push=1 ;; [nN]*) push=0 ;; esac
+  ac_set_env_value "$f" REVIEWER "$rv"
+  ac_set_env_value "$f" AUTO_PUSH "$push"
+  echo "Saved in $f: reviewer $rv, auto-push $(onoff "$push")"
+}
+
 # init_usage_error <message>: a wrong call of pawl init, with the usage line
 init_usage_error() { echo "pawl init: $1" >&2; echo "Usage: pawl init <dir> [\"idea\"] [--template] [--no-commit] [--force] [--start|--no-start]" >&2; exit 64; }
 
@@ -181,7 +206,7 @@ Please follow these steps:
     echo "Commit:     skipped (--no-commit)"
   fi
 
-  if [ -t 0 ] && [ -t 1 ]; then echo; ask_permissions "$(cd "$dir" && pwd -P)"; fi
+  if [ -t 0 ] && [ -t 1 ]; then echo; ask_permissions "$dir"; echo; ask_run_settings "$dir"; fi
   echo
   # right after planning, the run can start at once (asked in a terminal, --start / --no-start to decide up front)
   if [ "$start" != 0 ]; then

@@ -29,7 +29,7 @@ Let [Claude Code](https://code.claude.com) keep working on your Mac (or Linux ma
 |---|---|
 | `pawl` | Starts Claude Code inside a `tmux` session (wrapped in `caffeinate` on macOS or `systemd-inhibit` on Linux so the machine stays awake) and sets a goal via `/goal`. |
 | `stop-hook.sh` + `verify.sh` | Before Claude is allowed to finish, checks run (lint, types, tests, forbidden-file check). If they fail, Claude gets the error back and keeps working. |
-| `review.sh` | Optional: `agy` and/or `codex` review the diff as an independent, read-only second opinion. |
+| `review.sh` | Optional: `agy`, `codex` and/or a separate Claude Code (`claude`) review the diff as an independent, read-only second opinion. |
 | `watchdog.sh` | Watches the session: sends a continuation prompt after "Automatic continue stopped", and reports stalls, unanswered prompts and the end of the session. |
 | `notify.sh` | Desktop notification (macOS, or Linux via `notify-send`) + optional push to your phone via [ntfy](https://ntfy.sh) (short status messages only). |
 
