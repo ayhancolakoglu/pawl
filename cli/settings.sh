@@ -58,9 +58,9 @@ cmd_set() {
   if [ "$key" = REVIEWER ]; then
     set -- $vals
     if [ $# -eq 2 ] && case "$1" in *[!0-9]*) false ;; *) true ;; esac; then
-      value="$(ac_reviewer_set_slot "$cur" "$1" "$2")" || die "invalid reviewer: $2 (agy, codex or none)"
+      value="$(ac_reviewer_set_slot "$cur" "$1" "$2")" || die "invalid reviewer: $2 (agy, codex, claude or none)"
     elif [ $# -ge 1 ]; then
-      value="$(ac_reviewer_canon "$vals")" || die "invalid reviewer: $vals (agy, codex, both, none or a list such as agy,codex)"
+      value="$(ac_reviewer_canon "$vals")" || die "invalid reviewer: $vals (agy, codex, claude, both, none or a list such as agy,codex)"
     fi
   else
     value="$(ac_bool "$vals")" || die "auto-push: use on or off"

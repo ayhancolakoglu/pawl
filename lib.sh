@@ -147,10 +147,10 @@ ac_set_env_value() {
 ac_file_mode() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1" 2>/dev/null || echo 600; }
 
 # ---------------------------------------------------------------------------------------------------
-# Reviewers. REVIEWER is an ordered list: "none", "agy", "codex", "agy,codex" (run in this order) ...
+# Reviewers. REVIEWER is an ordered list: "none", "agy", "codex", "claude", "agy,codex" (run in this order) ...
 # "both" is kept as a shorthand for "agy,codex". Known reviewers: AC_KNOWN_REVIEWERS.
 # ---------------------------------------------------------------------------------------------------
-AC_KNOWN_REVIEWERS="agy codex"
+AC_KNOWN_REVIEWERS="agy codex claude"
 
 # ac_reviewer_list <value>: prints the reviewers one per line (nothing for none), or fails on an unknown name.
 ac_reviewer_list() {
@@ -676,7 +676,7 @@ ac_check_value() {
     [ "$rc" -le 1 ] || echo "is not a valid regular expression (grep -E)"
     return 0 ;; esac
   case "$k" in
-    REVIEWER) ac_reviewer_canon "$v" >/dev/null 2>&1 || echo "unknown reviewer \"$v\" (use agy, codex, both, none or a list such as agy,codex)" ;;
+    REVIEWER) ac_reviewer_canon "$v" >/dev/null 2>&1 || echo "unknown reviewer \"$v\" (use agy, codex, claude, both, none or a list such as agy,codex)" ;;
     PERMISSION_MODE) case " $AC_PERMISSION_MODES " in *" $v "*) ;; *) echo "unknown mode \"$v\" (Claude Code knows: $AC_PERMISSION_MODES)" ;; esac ;;
     PROTECTED_MODE) case "$v" in block|report|off) ;; *) echo "must be block, report or off, got \"$v\"" ;; esac ;;
     *) case " $AC_TEXT_KEYS " in *" $k "*) ;; *) echo "unknown setting (typo?)" ;; esac ;;

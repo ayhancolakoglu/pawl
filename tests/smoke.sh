@@ -127,6 +127,19 @@ PATH="$TMP/bin:$PATH" AC_REVIEWER=agy bash "$ROOT/review.sh" "$R" t5 >/dev/null 
 check "agy ISSUES -> exit 2" [ $? -eq 2 ]
 PATH="$TMP/bin:$PATH" AC_REVIEWER=foo bash "$ROOT/review.sh" "$R" t5 >/dev/null 2>&1
 check "invalid reviewer -> exit 64" [ $? -eq 64 ]
+# claude as a reviewer: a separate headless Claude Code with no tools, in an empty folder, only the diff
+mkdir -p "$TMP/bin-rv"
+cat > "$TMP/bin-rv/claude" <<EOF
+#!/bin/bash
+printf '%s\n' "\$@" > "$TMP/rv-args.txt"; pwd -P > "$TMP/rv-cwd.txt"; cat > "$TMP/rv-prompt.txt"
+echo "Fine."; echo "VERDICT: \${RV_VERDICT:-OK}"
+EOF
+chmod +x "$TMP/bin-rv/claude"
+PATH="$TMP/bin-rv:$PATH" AC_REVIEWER=claude bash "$ROOT/review.sh" "$R" t5c >/dev/null 2>&1
+check "claude reviewer: OK -> exit 0, shown as Claude Code review" bash -c '[ "$1" -eq 0 ] && grep -q "^## claude (Claude Code review)" "$2"' _ $? "$AC_HOME/state/t5c/review.md"
+check "claude reviewer: -p without tools, settings or MCP, outside the repo, diff in the prompt" bash -c 'grep -qx -- -p "$1" && [ "$(grep -A1 -x -- --tools "$1" | tail -n 1)" = "" ] && grep -qx -- --setting-sources "$1" && grep -qx -- --strict-mcp-config "$1" && [ "$(cat "$2")" != "$4" ] && grep -q "new line" "$3"' _ "$TMP/rv-args.txt" "$TMP/rv-cwd.txt" "$TMP/rv-prompt.txt" "$(cd "$R" && pwd -P)"
+PATH="$TMP/bin-rv:$PATH" RV_VERDICT=ISSUES AC_REVIEWER=claude,agy bash "$ROOT/review.sh" "$R" t5c >/dev/null 2>&1
+check "claude reviewer: ISSUES -> exit 2" [ $? -eq 2 ]
 
 echo "[6] notify.sh (dry run)"
 OUT="$(NOTIFY_DRYRUN=1 bash "$ROOT/notify.sh" "Title" "Text")"
@@ -232,6 +245,12 @@ check "init: the planning session does not get AC_UI_OPEN, and --no-start hands 
 printf '#!/bin/bash\nsleep 5\n' > "$TMP/bin-ng/claude"
 OUT2="$( cd "$TMP" && PATH="$TMP/bin-ng:$PATH" bash "$ROOT/pawl" init "$TMP/nostart" "x" --template </dev/null 2>&1 )"
 check "init without a terminal starts nothing and prints the start command" bash -c 'grep -q "pawl start .*--plan docs/PLAN.md" <<<"$1" && ! grep -q "^Started:" <<<"$1" && ! tmux has-session -t =pawl-nostart 2>/dev/null' _ "$OUT2"
+# init asks for the reviewers and auto-push (in a terminal) and keeps them as the repo's defaults
+RS="$TMP/runsettings"; mkdir -p "$RS"
+OUT2="$(bash -c 'onoff() { if [ "${1:-0}" = 1 ]; then echo on; else echo off; fi; }; . "$1/lib.sh"; . "$1/cli/init.sh"; ac_load_config; ask_run_settings "$2"' _ "$ROOT" "$RS" <<<$'foo\nclaude,codex\ny' 2>&1)"
+check "init: an unknown reviewer is asked again, then reviewers and auto-push are saved" bash -c 'grep -q "Unknown reviewer" <<<"$1" && grep -qx "REVIEWER=\"claude,codex\"" "$2" && grep -qx "AUTO_PUSH=\"1\"" "$2"' _ "$OUT2" "$AC_HOME/repos/runsettings.env"
+OUT2="$(bash -c 'onoff() { if [ "${1:-0}" = 1 ]; then echo on; else echo off; fi; }; . "$1/lib.sh"; . "$1/cli/init.sh"; ac_load_config; ask_run_settings "$2"' _ "$ROOT" "$RS" <<<$'\n\n' 2>&1)"
+check "init: Enter keeps the saved reviewers and auto-push" bash -c 'grep -q "Reviewer \[claude,codex\]" <<<"$1" && grep -qx "REVIEWER=\"claude,codex\"" "$2" && grep -qx "AUTO_PUSH=\"1\"" "$2"' _ "$OUT2" "$AC_HOME/repos/runsettings.env"
 check "init: ~/dir is created under \$HOME, not as ./~" bash -c '[ -f "$1/fakehome/tilde-proj/docs/PLAN.md" ] && [ ! -e "$1/~" ]' _ "$TMP"
 check "commit contains only .gitignore and docs/PLAN.md" [ "$(git -C "$I" show --name-only --format= HEAD | sort | tr '\n' ' ')" = ".gitignore docs/PLAN.md " ]
 check "prints the start command" grep -q -- '--plan docs/PLAN.md --reviewer both' <<<"$OUT"

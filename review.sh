@@ -1,6 +1,6 @@
 #!/bin/bash
 # review.sh <repo> [session]
-# Optional, read-only second reviewer(s) on the Git diff. REVIEWER: none | agy | codex | a list such as
+# Optional, read-only second reviewer(s) on the Git diff. REVIEWER: none | agy | codex | claude | a list such as
 # "agy,codex" or "codex,agy" (run in this order) | both (= agy,codex).
 # Result: ~/.pawl/state/<session>/review.md.
 # Exit 0 = ok (or REVIEWER=none / nothing to review), 2 = a reviewer reports issues,
@@ -16,7 +16,7 @@ SESSION="${2:-${AC_SESSION:-manual}}"
 ac_load_config
 ac_load_repo_env "$REPO" "$SESSION"
 REVIEWERS="$(ac_reviewer_list "$REVIEWER")" || {
-  echo "Unknown REVIEWER '$REVIEWER' (allowed: none, agy, codex, both or a list such as agy,codex)" >&2; exit 64; }
+  echo "Unknown REVIEWER '$REVIEWER' (allowed: none, agy, codex, claude, both or a list such as agy,codex)" >&2; exit 64; }
 if [ -z "$REVIEWERS" ]; then echo "Reviewer: none - nothing to do."; exit 0; fi
 
 SDIR="$AC_STATE_ROOT/$SESSION"
@@ -157,7 +157,18 @@ run_codex() {
   rm -rf "$wd"
 }
 
-label_of() { case "$1" in agy) echo "agy (Gemini)" ;; codex) echo "codex (ChatGPT)" ;; *) echo "$1" ;; esac; }
+# claude: a separate, headless Claude Code (a code review by Claude itself, not the run's session). No
+# tools, no settings, hooks or MCP servers, nothing saved: it only sees the filtered diff in its prompt.
+run_claude() {
+  if ! command -v claude >/dev/null 2>&1; then printf 'claude not installed' > "$TD/claude.skip"; return; fi
+  local wd; wd="$(mktemp -d)"
+  ( cd "$wd" && printf '%s' "$PROMPT" | ac_run_timeout "$RT" env -u AC_SESSION -u CLAUDECODE claude -p --tools "" --setting-sources "" \
+      --strict-mcp-config --no-session-persistence 2>>"$LOGF" ) > "$TD/claude.res"
+  echo $? > "$TD/claude.rc"
+  rm -rf "$wd"
+}
+
+label_of() { case "$1" in agy) echo "agy (Gemini)" ;; codex) echo "codex (ChatGPT)" ;; claude) echo "claude (Claude Code review)" ;; *) echo "$1" ;; esac; }
 
 if [ "$RT" -lt 30 ] && [ "$RT" -lt "$(ac_int "$REVIEW_TIMEOUT" 600)" ]; then
   for rv in $REVIEWERS; do append "## $(label_of "$rv")"; append "Reviewer failed (exit 124) - no time left in the Stop hook"; done
@@ -169,6 +180,7 @@ else
     case "$rv" in
       agy) run_agy & ;;
       codex) run_codex & ;;
+      claude) run_claude & ;;
     esac
   done
   wait

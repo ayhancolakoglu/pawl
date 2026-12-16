@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Claude Code as a reviewer**: `REVIEWER=claude` (also `--reviewer claude`, `/reviewer claude`, or in a
+  list such as `claude,codex`) has a separate, headless Claude Code review the diff, with no tools and no
+  access to the repo, like `agy` and `codex`.
+- **`pawl init` asks for the reviewer and auto-push** before the run starts and keeps them as the folder's
+  defaults.
 - **Start the run right after planning**: `pawl init` (and `/init` in the dashboard) asks
   `Start the autonomous run now?` once the plan is written, starts it on `docs/PLAN.md` and, from the
   dashboard, opens the run there. `--start` and `--no-start` decide without asking.

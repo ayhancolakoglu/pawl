@@ -15,7 +15,8 @@ pawl init ~/Projects/my-project "Short description of the idea"
 - `--no-commit`: do not create the initial commit.
 - `--force`: overwrite an existing `docs/PLAN.md` (without it, `init` stops with a message and changes nothing).
 - If `docs/PLAN.md` exists afterwards, `init` stages **only** `.gitignore` (if untracked) and `docs/PLAN.md` and commits them as `Add initial project plan`. Other files are never staged.
-- In a terminal it then asks `Start the autonomous run now? [Y/n]`: Enter starts the run on `docs/PLAN.md` at once (from the dashboard's `/init`, the dashboard then opens it). `--start` starts without asking, `--no-start` neither starts nor asks. Otherwise, and without a terminal, it prints the command to start the run.
+- In a terminal it then asks for the second reviewer (`none`, `agy`, `codex`, `claude` or a list such as `claude,codex`) and for auto-push, and saves both as the folder's defaults (`~/.pawl/repos/<folder>.env`; Enter keeps the value shown).
+- Then it asks `Start the autonomous run now? [Y/n]`: Enter starts the run on `docs/PLAN.md` at once (from the dashboard's `/init`, the dashboard then opens it). `--start` starts without asking, `--no-start` neither starts nor asks. Otherwise, and without a terminal, it prints the command to start the run.
 
 This planning session is a normal interactive Claude Code session without the Stop hook.
 

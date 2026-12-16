@@ -15,7 +15,7 @@
 │   ⎿  Added 12 lines                                                                          │
 │ ✶ Implementing M2: CSV parser… (esc to interrupt)                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
-  ❯ /reviewer [slot] <agy|codex|none|list>   Set the second reviewers (e.g. /reviewer agy,codex …)
+  ❯ /reviewer [slot] <agy|codex|claude|none|list>   Set the second reviewers (e.g. /reviewer agy,codex …)
 ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
 │ › /re                                                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
