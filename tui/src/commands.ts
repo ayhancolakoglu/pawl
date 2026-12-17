@@ -116,6 +116,7 @@ export function parseLine(line: string): Parsed | undefined {
 const REVIEWER_HINTS: Hint[] = [
 	{ value: 'agy', note: 'Gemini (Antigravity CLI)' },
 	{ value: 'codex', note: 'OpenAI Codex CLI' },
+	{ value: 'claude', note: 'a separate code review by Claude Code' },
 	{ value: 'agy,codex', note: 'both, agy first' },
 	{ value: 'codex,agy', note: 'both, codex first' },
 	{ value: 'none', note: 'no second reviewer' },
@@ -149,13 +150,14 @@ export const COMMANDS: Command[] = [
 	{
 		name: 'reviewer',
 		aliases: ['reviewers'],
-		args: '[slot] <agy|codex|none|list>',
+		args: '[slot] <agy|codex|claude|none|list>',
 		summary: 'Set the second reviewers (e.g. /reviewer agy,codex  /reviewer 2 codex)',
 		argHints: (args) => {
 			if (args.length >= 2 && /^\d+$/.test(args[0])) {
 				return [
 					{ value: 'agy', note: 'Gemini' },
 					{ value: 'codex', note: 'OpenAI Codex' },
+					{ value: 'claude', note: 'Claude Code review' },
 					{ value: 'none', note: 'clear this slot' },
 				];
 			}

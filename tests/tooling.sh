@@ -203,6 +203,7 @@ cat > "$S/run-a/review.log" <<'LOG'
 2026-12-14 09:35:00 codex (ChatGPT): failed (exit 124)
 reviewer stderr with PRIVATE-DIFF-LINE and sk-ant-secretsecretsecret
 2026-12-14 09:36:00 agy (Gemini): no VERDICT line
+2026-12-14 09:36:30 claude (Claude Code review): failed (exit 1)
 2026-12-14 09:38:00 review: not started, only 30s left in the Stop hook
 2026-12-14 09:37:00 agy: skipped (agy not installed)
 LOG
@@ -214,7 +215,7 @@ check "runs: lists the runs, not other folders" bash -c 'grep -q "^run-a " <<<"$
 check "runs: end state from run-state, and from watchdog.log for old runs" bash -c 'grep -Eq "^run-a +crashed +FAILED" <<<"$1" && grep -Eq "^old-run +stopped" <<<"$1"' _ "$O"
 check "runs: counts crashes, hook timeouts, limits, dialogs" bash -c 'grep -q "Crashes: *1" <<<"$1" && grep -q "Hook timeouts: *1" <<<"$1" && grep -q "Usage limits: *1" <<<"$1" && grep -q "Dialogs closed: *1" <<<"$1" && grep -q "Access questions: *1" <<<"$1" && grep -q "Unknown dialogs: *5" <<<"$1" && grep -q "Dialogs waiting: *1" <<<"$1"' _ "$O"
 check "runs: groups unknown dialogs and masks secrets and paths in them" bash -c 'grep -Eq "2 Run deploy with token=\*\*\* now" <<<"$1" && grep -q "Authorization: \*\*\* \*\*\* to <path>" <<<"$1" && ! grep -Eq "SuperSecret|abc123|key\.txt|two words|dXNlcjpwYXNz" <<<"$1"' _ "$O"
-check "runs: reviewer errors from status lines only" bash -c 'grep -q "Reviewer errors: *3" <<<"$1" && grep -q "codex (ChatGPT): failed (exit 124)" <<<"$1" && grep -q "review: not started" <<<"$1" && grep -q "agy: skipped" <<<"$1"' _ "$O"
+check "runs: reviewer errors from status lines only" bash -c 'grep -q "Reviewer errors: *4" <<<"$1" && grep -q "codex (ChatGPT): failed (exit 124)" <<<"$1" && grep -q "claude (Claude Code review): failed (exit 1)" <<<"$1" && grep -q "review: not started" <<<"$1" && grep -q "agy: skipped" <<<"$1"' _ "$O"
 check "runs: never prints reviewer output or secrets from review.log" bash -c '! grep -Eq "PRIVATE-DIFF-LINE|sk-ant" <<<"$1"' _ "$O"
 printf '2026-12-14 08:00:00 Watchdog started for run-b\n2026-12-14 08:01:00 Watchdog started for run-b\n2026-12-14 08:30:00 tmux session ended - watchdog exiting\n2026-12-14 09:00:00 Watchdog started for run-b\n' > "$S/run-b/watchdog.log"
 check "runs: counts a watchdog started while another still ran" bash -c 'grep -q "Overlapping watchdog starts: 1 " <<<"$(bash "$1" "$2")"' _ "$AN" "$S"

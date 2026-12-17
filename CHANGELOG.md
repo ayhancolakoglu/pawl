@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Claude Code as a reviewer**: `REVIEWER=claude` (also `--reviewer claude`, `/reviewer claude`, or in a
+  list such as `claude,codex`) has a separate, headless Claude Code review the diff, with no tools and no
+  access to the repo, like `agy` and `codex`.
+- **`pawl init` asks for the reviewer and auto-push** before the run starts and keeps them as the folder's
+  defaults; the start command it prints no longer replaces them with `--reviewer both`.
+
 ## [0.8.0](https://github.com/ayhancolakoglu/pawl/compare/v0.7.1...v0.8.0) (2026-12-16)
 
 ### Highlights
